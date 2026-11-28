@@ -277,9 +277,9 @@ fn write_scan_to(
                 (path, hash, size_bytes, created_at, modified_at, ext, mime,
                  phash, exif_date, gps_lat, gps_lon, width, height,
                  duration_secs, codec, meta_hash, capture_date, date_source,
-                 gps_source, dims_oriented)
+                 gps_source, dims_oriented, live_photo_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
-                     ?14, ?15, ?16, ?17, ?18, ?19, 1)
+                     ?14, ?15, ?16, ?17, ?18, ?19, 1, ?20)
              ON CONFLICT(path) DO UPDATE SET
                 hash = excluded.hash,
                 meta_hash = excluded.meta_hash,
@@ -301,7 +301,8 @@ fn write_scan_to(
                 codec = excluded.codec,
                 capture_date = excluded.capture_date,
                 date_source = excluded.date_source,
-                gps_source = excluded.gps_source",
+                gps_source = excluded.gps_source,
+                live_photo_id = excluded.live_photo_id",
         )?;
 
         for r in records {
@@ -326,6 +327,8 @@ fn write_scan_to(
                 resolved.capture_date,
                 resolved.date_source,
                 resolved.gps_source,
+                // Every scanned row is settled: the identifier, or '' for none.
+                r.live_photo_id.clone().unwrap_or_default(),
             ])?;
         }
     }
@@ -383,6 +386,7 @@ pub fn file_record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileRec
         codec: row.get(14)?,
         date_source: None,
         mvhd_unix: None,
+        live_photo_id: None,
         meta_hash: row.get(15)?,
     })
 }
@@ -411,6 +415,7 @@ mod tests {
             codec: None,
             date_source: None,
             mvhd_unix: None,
+            live_photo_id: None,
         }
     }
 

@@ -38,6 +38,7 @@ struct ExifData {
     gps_lon: Option<f64>,
     width: Option<u32>,
     height: Option<u32>,
+    live_photo_id: Option<String>,
 }
 
 /// What `hash_file` records about a file's contents, from whichever extractor
@@ -58,6 +59,7 @@ struct ExtractedMeta {
     height: Option<u32>,
     duration_secs: Option<f64>,
     codec: Option<String>,
+    live_photo_id: Option<String>,
 }
 
 impl From<ExifData> for ExtractedMeta {
@@ -80,6 +82,7 @@ impl From<ExifData> for ExtractedMeta {
             // Images have neither; the columns stay NULL.
             duration_secs: None,
             codec: None,
+            live_photo_id: d.live_photo_id,
         }
     }
 }
@@ -96,6 +99,7 @@ impl From<videre_core::video_meta::VideoMeta> for ExtractedMeta {
             height: v.height,
             duration_secs: v.duration_secs,
             codec: v.codec,
+            live_photo_id: v.content_id,
         }
     }
 }
@@ -176,6 +180,13 @@ fn extract_exif_file<R: Read + Seek>(mut file: R) -> ExifData {
     // GPS
     result.gps_lat = extract_gps(&exif, Tag::GPSLatitude, Tag::GPSLatitudeRef, b'S');
     result.gps_lon = extract_gps(&exif, Tag::GPSLongitude, Tag::GPSLongitudeRef, b'W');
+
+    // A Live Photo's still names its clip in Apple's MakerNote.
+    if let Some(field) = exif.get_field(Tag::MakerNote, In::PRIMARY) {
+        if let Value::Undefined(ref bytes, _) = field.value {
+            result.live_photo_id = videre_core::live_photo::content_id_from_maker_note(bytes);
+        }
+    }
 
     result
 }
@@ -363,6 +374,7 @@ fn hash_open_file(
         codec: meta.codec,
         date_source: meta.date_source.map(|s| s.as_str().to_string()),
         mvhd_unix: meta.mvhd_unix,
+        live_photo_id: meta.live_photo_id,
     })
 }
 
