@@ -45,6 +45,10 @@ pub struct VideoMeta {
     /// The `stsd` format tag verbatim, lowercased: `avc1`, `hvc1`, `prores`.
     /// Not mapped to a friendly name; that is a display concern.
     pub codec: Option<String>,
+    /// Apple's `com.apple.quicktime.content.identifier`: set on a Live Photo's
+    /// clip, the same value its still carries in the Apple MakerNote
+    /// (`crate::live_photo`). `None` for every other video.
+    pub content_id: Option<String>,
 }
 
 /// Iterate a box payload's direct children as `(type, payload)`.
@@ -247,7 +251,7 @@ fn parse_apple_date(s: &str) -> Option<String> {
 /// `meta` is a full box (4 bytes of version/flags before its children) in MP4
 /// but a plain container in QuickTime. Rather than branch on brand, try both
 /// and keep whichever yields a `keys` child.
-fn apple_keys(moov: &[u8]) -> Option<(Option<String>, Option<String>)> {
+fn apple_keys(moov: &[u8]) -> Option<AppleKeys> {
     let meta = find(moov, b"meta")?;
     let body = [meta, meta.get(4..).unwrap_or(&[])]
         .into_iter()
@@ -269,7 +273,7 @@ fn apple_keys(moov: &[u8]) -> Option<(Option<String>, Option<String>)> {
         i += size;
     }
 
-    let (mut date, mut loc) = (None, None);
+    let mut out = AppleKeys::default();
     // ilst children are 1-based indices into `names`, each holding a `data` box
     // of type_indicator(4) locale(4) value(..).
     for (typ, payload) in children(ilst) {
@@ -283,12 +287,24 @@ fn apple_keys(moov: &[u8]) -> Option<(Option<String>, Option<String>)> {
         let Some(value) = data.get(8..) else { continue };
         let value = String::from_utf8_lossy(value).into_owned();
         match name.as_str() {
-            "com.apple.quicktime.creationdate" => date = Some(value),
-            "com.apple.quicktime.location.ISO6709" => loc = Some(value),
+            "com.apple.quicktime.creationdate" => out.date = Some(value),
+            "com.apple.quicktime.location.ISO6709" => out.loc = Some(value),
+            "com.apple.quicktime.content.identifier" => {
+                let id = value.trim_end_matches('\0').trim();
+                out.content_id = (!id.is_empty()).then(|| id.to_string());
+            }
             _ => {}
         }
     }
-    Some((date, loc))
+    Some(out)
+}
+
+/// What `moov/meta` says, by key.
+#[derive(Default)]
+struct AppleKeys {
+    date: Option<String>,
+    loc: Option<String>,
+    content_id: Option<String>,
 }
 
 /// Parser core, over an in-memory `moov`. Split out so tests drive it with
@@ -300,15 +316,16 @@ pub(crate) fn from_moov(moov: &[u8]) -> VideoMeta {
         m.duration_secs = Some(d);
     }
 
-    if let Some((date, loc)) = apple_keys(moov) {
-        m.date = date.as_deref().and_then(parse_apple_date);
+    if let Some(keys) = apple_keys(moov) {
+        m.date = keys.date.as_deref().and_then(parse_apple_date);
         if m.date.is_some() {
             m.date_source = Some(crate::capture_date::DateSource::Video);
         }
-        if let Some((lat, lon)) = loc.as_deref().and_then(parse_iso6709) {
+        if let Some((lat, lon)) = keys.loc.as_deref().and_then(parse_iso6709) {
             m.gps_lat = Some(lat);
             m.gps_lon = Some(lon);
         }
+        m.content_id = keys.content_id;
     }
 
     // Only when the Apple key is missing: that one carries local time, this one
@@ -739,5 +756,50 @@ mod mvhd_date_tests {
         v.extend_from_slice(b"ilst");
         v.extend_from_slice(inner);
         v
+    }
+
+    fn bx(typ: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut v = ((payload.len() + 8) as u32).to_be_bytes().to_vec();
+        v.extend_from_slice(typ);
+        v.extend_from_slice(payload);
+        v
+    }
+
+    fn keys_moov(name: &[u8], value: &[u8]) -> Vec<u8> {
+        let mut keys = vec![0u8; 8];
+        keys.extend_from_slice(&((name.len() + 8) as u32).to_be_bytes());
+        keys.extend_from_slice(b"mdta");
+        keys.extend_from_slice(name);
+        let mut data = vec![0u8; 8];
+        data.extend_from_slice(value);
+        let ilst = bx(&1u32.to_be_bytes(), &bx(b"data", &data));
+        let mut meta_body = bx(b"keys", &keys);
+        meta_body.extend_from_slice(&ilst_wrap(&ilst));
+        bx(b"meta", &meta_body)
+    }
+
+    #[test]
+    fn a_live_photo_clip_carries_its_content_identifier() {
+        let moov = keys_moov(
+            b"com.apple.quicktime.content.identifier",
+            b"5C0D2A1E-8F3B-4E6A-9C71-0D4B2E8A6F13",
+        );
+        assert_eq!(
+            from_moov(&moov).content_id.as_deref(),
+            Some("5C0D2A1E-8F3B-4E6A-9C71-0D4B2E8A6F13")
+        );
+    }
+
+    #[test]
+    fn a_clip_without_the_key_has_no_content_identifier() {
+        let moov = keys_moov(
+            b"com.apple.quicktime.creationdate",
+            b"2020-05-06T07:08:09+0300",
+        );
+        assert_eq!(from_moov(&moov).content_id, None);
+        assert_eq!(
+            from_moov(&keys_moov(b"com.apple.quicktime.content.identifier", b"")).content_id,
+            None
+        );
     }
 }
