@@ -1,0 +1,111 @@
+//! Apple Live Photos: a still and a short clip that share one content
+//! identifier.
+//!
+//! An iPhone writes the identifier into the clip's `moov/meta` keys
+//! (`crate::video_meta`) and the still's Apple MakerNote. Measured
+//! 2026-11-28: every Live Photo clip in a Google Takeout and an Apple Photos
+//! library carried it, and no other video did, so it is the whole rule; a
+//! file name or a clip's length is not. No crate parses Apple's MakerNote
+//! (nom-exif 3.8, gamut-exif 2.0 and fpexif 0.0.3 hand over its bytes, as
+//! kamadak-exif does), hence the small reader below.
+
+/// The content identifier in an Apple MakerNote, as `kamadak-exif` returns
+/// its bytes. `None` for any other maker's note, a note without the tag, or
+/// one cut short; never panics on malformed input.
+pub fn content_id_from_maker_note(note: &[u8]) -> Option<String> {
+    const CONTENT_IDENTIFIER: u16 = 0x0011;
+    const ASCII: u16 = 2;
+    if !note.starts_with(b"Apple iOS\0") || note.get(12..14) != Some(b"MM".as_slice()) {
+        return None;
+    }
+    let be16 = |i: usize| note.get(i..i + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+    let be32 = |i: usize| {
+        note.get(i..i + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let count = be16(14)? as usize;
+    for k in 0..count {
+        let entry = 16 + 12 * k;
+        let tag = be16(entry)?;
+        if tag != CONTENT_IDENTIFIER {
+            continue;
+        }
+        if be16(entry + 2)? != ASCII {
+            return None;
+        }
+        let len = be32(entry + 4)? as usize;
+        let bytes = if len <= 4 {
+            note.get(entry + 8..entry + 8 + len)?
+        } else {
+            let at = be32(entry + 8)? as usize;
+            note.get(at..at.checked_add(len)?)?
+        };
+        let id = std::str::from_utf8(bytes)
+            .ok()?
+            .trim_end_matches('\0')
+            .trim();
+        return (!id.is_empty()).then(|| id.to_string());
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &[u8] = b"5C0D2A1E-8F3B-4E6A-9C71-0D4B2E8A6F13";
+
+    /// An Apple MakerNote holding one entry, tag 0x0011, as an iPhone lays it out.
+    fn apple_note(id: &[u8]) -> Vec<u8> {
+        let mut value = id.to_vec();
+        value.push(0);
+        let mut v = b"Apple iOS\0".to_vec();
+        v.extend_from_slice(&1u16.to_be_bytes());
+        v.extend_from_slice(b"MM");
+        v.extend_from_slice(&1u16.to_be_bytes());
+        v.extend_from_slice(&0x0011u16.to_be_bytes());
+        v.extend_from_slice(&2u16.to_be_bytes());
+        v.extend_from_slice(&(value.len() as u32).to_be_bytes());
+        v.extend_from_slice(&32u32.to_be_bytes()); // 16 + 12 + 4
+        v.extend_from_slice(&0u32.to_be_bytes()); // next IFD
+        v.extend_from_slice(&value);
+        v
+    }
+
+    #[test]
+    fn reads_the_identifier_from_an_apple_note() {
+        assert_eq!(
+            content_id_from_maker_note(&apple_note(ID)).as_deref(),
+            Some(std::str::from_utf8(ID).unwrap())
+        );
+    }
+
+    #[test]
+    fn another_makers_note_or_a_short_one_has_none() {
+        assert_eq!(
+            content_id_from_maker_note(b"Nikon\0\x02\x10\0\0MM\0*"),
+            None
+        );
+        let note = apple_note(ID);
+        for cut in [0, 10, 15, 20, 31, 40] {
+            assert_eq!(
+                content_id_from_maker_note(&note[..cut]),
+                None,
+                "cut at {cut}"
+            );
+        }
+        assert_eq!(content_id_from_maker_note(&apple_note(b"")), None);
+    }
+
+    #[test]
+    fn an_entry_count_past_the_end_does_not_panic() {
+        let mut note = apple_note(ID);
+        note[14] = 0xff;
+        note[15] = 0xff;
+        // The first entry is still read; nothing past the end is.
+        assert!(content_id_from_maker_note(&note).is_some());
+        note[16] = 0;
+        note[17] = 0x01;
+        assert_eq!(content_id_from_maker_note(&note), None);
+    }
+}
