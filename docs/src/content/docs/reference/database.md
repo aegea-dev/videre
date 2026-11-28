@@ -43,15 +43,16 @@ CREATE TABLE file_hashes (
     date_source TEXT,
     gps_source  TEXT,
     dims_oriented INTEGER,
+    live_photo_id TEXT,
     FOREIGN KEY (location_cluster_id) REFERENCES location_clusters(id)
         ON DELETE RESTRICT ON UPDATE RESTRICT
 );
 ```
 
-This is the table's shape at schema 6. A schema 3, 4 or 5 library is upgraded
+This is the table's shape at schema 8. A schema 3 to 7 library is upgraded
 in place on a writable open, with no other videre command running in it;
-schema 5 adds the three date and GPS source columns and schema 6 adds
-`dims_oriented`, both filled by the next scan without rehashing. Older
+schema 5 adds the three date and GPS source columns, schema 6 adds
+`dims_oriented`, and schema 8 adds `live_photo_id`, all filled by the next scan without rehashing. Older
 libraries with incompatible content keys are refused:
 remove their `.videre` directory and run `videre scan`.
 
@@ -68,6 +69,7 @@ remove their `.videre` directory and run `videre scan`.
 | `gps_source` | Where the coordinates came from: `exif`, or `sidecar` for a Takeout sidecar's `geoData`. NULL with no GPS |
 | `width`, `height` | The size the file is shown at: the stored pixels turned by the file's rotation mark (a HEIC's `irot`, the EXIF orientation, a video's display matrix), so a portrait photo a phone stored landscape is taller than wide. A gallery rotation swaps them |
 | `dims_oriented` | 1 once `width` and `height` are the shown size. NULL on a row stored before that, which the next scan corrects from the file's header without rehashing |
+| `live_photo_id` | An iPhone Live Photo's content identifier, shared by the still and its short clip. Empty for any other file. NULL on a row stored before it, which the next scan reads from the file's header without rehashing |
 | `location_name` | Filled in lazily, not by `scan`. See [`watch --location`](/commands/watch/) |
 | `location_cluster_id` | Set by [`videre locations`](/commands/locations/) |
 
