@@ -133,6 +133,33 @@ fn extract_gps(exif: &exif::Exif, coord_tag: Tag, ref_tag: Tag, negative_ref: u8
     }
 }
 
+/// Whether a file of this type can carry a Live Photo identifier: an EXIF
+/// still or a video. Every other row is settled without a read.
+pub fn may_carry_live_photo_id(mime: Option<&str>, ext: &str) -> bool {
+    videre_core::mime_probe::effective_mime(mime, ext).is_some_and(|m| {
+        videre_core::mime_probe::EXIF_MIMES.contains(&m)
+            || videre_core::mime_probe::is_video_mime(m)
+    })
+}
+
+/// The Live Photo identifier in one file's header, for a row stored before
+/// it was read: `Some("")` when the file has none, `None` when it cannot be
+/// opened now (a drive not plugged in), to be tried again later. The caller
+/// bounds the read.
+pub fn live_photo_id_of(path: &Path, mime: Option<&str>, ext: &str) -> Option<String> {
+    let mut file = File::open(path).ok()?;
+    let id = match videre_core::mime_probe::effective_mime(mime, ext) {
+        Some(m) if videre_core::mime_probe::EXIF_MIMES.contains(&m) => {
+            extract_exif_file(file).live_photo_id
+        }
+        Some(m) if videre_core::mime_probe::is_video_mime(m) => {
+            videre_core::video_meta::read_file_in_progress(&mut file).content_id
+        }
+        _ => None,
+    };
+    Some(id.unwrap_or_default())
+}
+
 fn extract_exif_file<R: Read + Seek>(mut file: R) -> ExifData {
     let mut result = ExifData::default();
     if file.seek(SeekFrom::Start(0)).is_err() {

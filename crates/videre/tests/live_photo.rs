@@ -51,3 +51,38 @@ fn scan_reads_the_identifier_from_the_clip_and_the_still() {
         ]
     );
 }
+
+/// A row stored before schema 8 holds NULL; the next scan reads the header,
+/// settles every row, and hashes nothing again.
+#[test]
+fn the_next_scan_fills_old_rows_without_rehashing() {
+    let lib = TestLibrary::new();
+    lib.copy_fixture("live_1s.mp4", "eski_klip.mp4");
+    lib.copy_fixture("sample_with_exif.jpg", "deniz.jpg");
+    lib.scan();
+    {
+        let conn = lib.conn();
+        conn.execute(
+            "UPDATE file_hashes SET live_photo_id = NULL, hash = 'h_eski_' || rowid",
+            [],
+        )
+        .unwrap();
+    }
+    lib.scan();
+    assert_eq!(
+        live_ids(&lib),
+        [
+            ("deniz.jpg".to_string(), some("")),
+            ("eski_klip.mp4".to_string(), some(ID)),
+        ]
+    );
+    let conn = lib.conn();
+    let rehashed: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM file_hashes WHERE hash NOT LIKE 'h_eski_%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rehashed, 0, "the backfill must not rehash");
+}

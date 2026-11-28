@@ -118,6 +118,12 @@ fn run_inner(args: &ScanArgs, ctx: &CommandContext) -> anyhow::Result<ScanJson> 
             if oriented > 0 && !args.silent {
                 tracing::info!("Corrected the stored size of {oriented} existing file(s)");
             }
+            // Rows stored before Live Photos were recognised read the
+            // identifier from their headers; nothing is hashed again.
+            let identified = sqlite_output::identify_live_photos(&conn)?;
+            if identified > 0 && !args.silent {
+                tracing::info!("Checked {identified} existing file(s) for Live Photos");
+            }
             let precedence = args.xmp.resolve_from(&ctx.library.settings)?;
             // Reconcile XMP incrementally: files this run hashed get a full
             // reconcile, files whose sidecar changed get a sidecar-only read,
