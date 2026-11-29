@@ -178,7 +178,7 @@ async function startGalleryWith(
     }
 
     const port = await freePort();
-    const child = spawn(binary, ["--library", libraryRoot, "gallery", "--port", String(port)], {
+    const child = spawn(binary, ["--library", libraryRoot, "gallery", "--no-browse", "--port", String(port)], {
       stdio: "pipe",
       env
     });

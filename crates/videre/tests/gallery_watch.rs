@@ -66,7 +66,7 @@ fn start_gallery(lib: &TestLibrary) -> (Reaped, u16) {
     let port = free_port();
     let child = lib
         .cmd()
-        .args(["gallery", "--port", &port.to_string()])
+        .args(["gallery", "--no-browse", "--port", &port.to_string()])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

@@ -5987,8 +5987,8 @@ async fn serve_faces_async(
     // :warning: Report the address that was BOUND, not the one requested. With
     // `--port 0` the OS picks a free port, and printing the request meant the
     // server announced `http://127.0.0.1:0`, which is unreachable. Anyone using
-    // 0 to avoid choosing a port then had no way to find the server, and
-    // `--browse` opened the same dead address. Fallback makes this true a second
+    // 0 to avoid choosing a port then had no way to find the server, and the
+    // browser opened the same dead address. Fallback makes this true a second
     // way: the bound port is often not the one the flag named.
     let addr = listener
         .local_addr()
@@ -5997,8 +5997,8 @@ async fn serve_faces_async(
     let addr = addr.as_str();
 
     // The gallery reopens where it was last left: the printed URL and the
-    // `--browse` target both carry the saved route, so resuming works with or
-    // without `--browse`. `/` itself never redirects.
+    // page the browser opens both carry the saved route, so resuming works
+    // with or without `--no-browse`. `/` itself never redirects.
     let url = if opts.gallery {
         startup_url(addr, &opts.context.library.paths.state)
     } else {

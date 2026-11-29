@@ -71,7 +71,7 @@ fn gallery_starts_and_keeps_serving() {
     lib.no_gallery_watch();
     let mut child = lib
         .cmd()
-        .args(["gallery", "--port", "7893"])
+        .args(["gallery", "--no-browse", "--port", "7893"])
         .spawn()
         .expect("failed to spawn videre gallery");
     std::thread::sleep(std::time::Duration::from_millis(300));
