@@ -52,7 +52,7 @@ log-max-size-mb: 10 MB
 log-keep:      5
 log-max-age-days: 30 days
 search-min-match: 0 (default)
-similar-min-score: none (default)
+similar-min-score: 0.65 (default)
 run-history:   3 run(s) per command (default)
 ```
 
@@ -79,7 +79,7 @@ run-history:   3 run(s) per command (default)
 | `log-keep` | Rotated log files kept per log file |
 | `log-max-age-days` | Age after which a rotated log file is deleted |
 | `search-min-match` | The least match a text search keeps; 0 keeps every match |
-| `similar-min-score` | The least similarity an image search keeps |
+| `similar-min-score` | The least similarity an image search keeps; `-1` keeps every result |
 | `run-history` | How many runs of each command `videre status` keeps |
 | `street-detail` | Whether the map may download street detail for your places |
 
@@ -110,7 +110,7 @@ change at once. See [the settings pages](/commands/gallery/#settings).
 | `log-keep` | `log_keep` | A whole number of rotated files, 0 or more (default 5) |
 | `log-max-age-days` | `log_max_age_days` | A positive whole number of days (default 30) |
 | `search-min-match` | `search_min_match` | A match probability from 0 to 1 (default 0, every match); [search](/commands/search/) drops weaker text matches. On short queries a floor can hide real matches |
-| `similar-min-score` | `similar_min_score` | A similarity from -1 to 1, or unset (the default) to keep every result of an image search or **Similar** |
+| `similar-min-score` | `similar_min_score` | A similarity from -1 to 1 that an image search or **Similar** keeps; 0.65 by default, `-1` keeps every result |
 | `run-history` | `run_history` | A whole number from 1 through 100 (default 3): runs kept per command, the latest included |
 | `street-detail` | `street_detail` | `true` (default) or `false`; see [street detail](/commands/gallery/#street-detail). Turning it off deletes the downloaded street map |
 

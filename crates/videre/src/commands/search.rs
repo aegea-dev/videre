@@ -793,12 +793,11 @@ fn collect_hits(
             ),
             "text" => tracing::info!("{}", empty_text_note(ctx.library.settings.search_min_match)),
             "image" => {
-                if let Some(floor) = ctx.library.settings.similar_min_score {
-                    tracing::info!(
-                        "No matches scoring at least {floor} (similar_min_score); \
-                         videre config unset similar-min-score shows every ranked result"
-                    )
-                }
+                let floor = ctx.library.settings.similar_min_score;
+                tracing::info!(
+                    "No matches scoring at least {floor} (similar_min_score); \
+                     videre config set similar-min-score -1 shows every ranked result"
+                )
             }
             _ => {}
         }
@@ -892,11 +891,8 @@ fn rank(
                 let p = c.probability(cos);
                 (p >= settings.search_min_match as f32).then_some((hash, p))
             }
-            // An image: its cosine, against the image floor when one is set.
-            None => settings
-                .similar_min_score
-                .is_none_or(|floor| cos >= floor as f32)
-                .then_some((hash, cos)),
+            // An image: its cosine, against the image floor (-1 keeps all).
+            None => (cos >= settings.similar_min_score as f32).then_some((hash, cos)),
         })
         .collect())
 }
@@ -1367,9 +1363,12 @@ mod relevance_tests {
     #[test]
     fn an_image_search_keeps_cosines_and_its_own_floor() {
         let image = "/dev/null";
+        // These cosines sit near 0.2, so the default floor (0.65) keeps none.
         let (_t, ctx) = library("");
+        assert!(search(&ctx, &["--image", image]).is_empty());
+        let (_t, ctx) = library("similar_min_score = -1\n");
         let got = search(&ctx, &["--image", image]);
-        assert_eq!(got.len(), 3, "no floor by default: {got:?}");
+        assert_eq!(got.len(), 3, "-1 keeps every ranked result: {got:?}");
         assert!(
             (got[0].1 - 0.2).abs() < 0.01,
             "a cosine, not a probability: {got:?}"
