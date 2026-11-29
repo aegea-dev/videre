@@ -52,28 +52,34 @@ pub fn content_id_from_maker_note(note: &[u8]) -> Option<String> {
     None
 }
 
-/// Whether a row is a video, by the same routing every command uses.
-pub(crate) fn is_video(mime: Option<&str>, ext: &str) -> bool {
-    crate::mime_probe::effective_mime(mime, ext).is_some_and(crate::mime_probe::is_video_mime)
+/// Whether a row is a Live Photo clip: it carries an identifier and is a
+/// video, by the same routing every command uses. The one definition of the
+/// rule; a still with the same identifier is not a clip.
+pub fn is_clip(live_photo_id: Option<&str>, mime: Option<&str>, ext: &str) -> bool {
+    live_photo_id.is_some_and(|id| !id.is_empty())
+        && crate::mime_probe::effective_mime(mime, ext)
+            .is_some_and(crate::mime_probe::is_video_mime)
 }
 
 /// Hashes of Live Photo clips: video rows that carry an identifier. The
 /// query language's `is:live`; a still never matches.
 pub fn clip_hashes(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
     let mut stmt = conn.prepare(
-        "SELECT hash, mime, coalesce(ext, '') FROM file_hashes WHERE live_photo_id <> ''",
+        "SELECT hash, live_photo_id, mime, coalesce(ext, '') FROM file_hashes
+         WHERE live_photo_id <> ''",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, Option<String>>(1)?,
-            r.get::<_, String>(2)?,
+            r.get::<_, Option<String>>(2)?,
+            r.get::<_, String>(3)?,
         ))
     })?;
     let mut out = HashSet::new();
     for row in rows {
-        let (hash, mime, ext) = row?;
-        if is_video(mime.as_deref(), &ext) {
+        let (hash, id, mime, ext) = row?;
+        if is_clip(id.as_deref(), mime.as_deref(), &ext) {
             out.insert(hash);
         }
     }
@@ -104,7 +110,7 @@ pub fn clips_for(conn: &Connection, ids: &[&str]) -> rusqlite::Result<HashMap<St
         })?;
         for row in rows {
             let (id, path, hash, mime, ext) = row?;
-            if !is_video(mime.as_deref(), &ext) {
+            if !is_clip(Some(&id), mime.as_deref(), &ext) {
                 continue;
             }
             if best.get(&id).is_none_or(|(p, _)| path < *p) {
@@ -136,6 +142,14 @@ mod tests {
         v.extend_from_slice(&0u32.to_be_bytes()); // next IFD
         v.extend_from_slice(&value);
         v
+    }
+
+    #[test]
+    fn a_clip_is_a_video_with_an_identifier() {
+        assert!(is_clip(Some("5C0D"), Some("video/quicktime"), "mov"));
+        assert!(!is_clip(Some("5C0D"), Some("image/jpeg"), "jpg"));
+        assert!(!is_clip(Some(""), Some("video/quicktime"), "mov"));
+        assert!(!is_clip(None, Some("video/quicktime"), "mov"));
     }
 
     #[test]

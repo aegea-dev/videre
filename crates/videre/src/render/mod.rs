@@ -37,11 +37,11 @@ pub(crate) struct FileRow {
 impl FileRow {
     /// A Live Photo's clip: a video that carries an identifier.
     pub(crate) fn is_live_clip(&self) -> bool {
-        self.live_photo_id
-            .as_deref()
-            .is_some_and(|id| !id.is_empty())
-            && videre_core::mime_probe::effective_mime(self.mime.as_deref(), &self.ext)
-                .is_some_and(videre_core::mime_probe::is_video_mime)
+        videre_core::live_photo::is_clip(
+            self.live_photo_id.as_deref(),
+            self.mime.as_deref(),
+            &self.ext,
+        )
     }
 }
 
