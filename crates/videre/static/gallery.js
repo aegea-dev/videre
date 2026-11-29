@@ -512,6 +512,7 @@ function openLb(url,type,metaJson){
   var meta = null;
   try { meta = metaJson ? JSON.parse(metaJson) : null; } catch(e) {}
   renderMetaPanel(meta);
+  setupLive(type==='video'?null:meta);
   var img=document.getElementById('lb-img');
   var vid=document.getElementById('lb-vid');
   // Fullscreen is for photos: a playing video already has it in its own
@@ -564,6 +565,7 @@ function closeLb(){
   var vid=document.getElementById('lb-vid');
   vid.onerror=null;
   vid.pause();vid.src='';
+  setupLive(null);
   document.getElementById('lb-unplayable').hidden=true;
   lbz={scale:1,x:0,y:0,full:false};
   var ci=document.getElementById('lb-img');
@@ -575,6 +577,68 @@ function closeLb(){
   if(document.fullscreenElement)document.exitFullscreen();
   document.getElementById('lb').classList.remove('on');
   lbIndex=-1;
+}
+// ---- Live Photo motion -----------------------------------------------------
+// A still whose clip is in the library plays it over itself, as a phone does.
+// Hovering the LIVE badge plays it muted (a hover is not a user gesture, so a
+// browser refuses sound); a click plays it once with sound. The clip is
+// fetched on the first hover only. A clip the browser cannot play strikes the
+// badge and the still stays. A static export has no server to ask for the
+// clip, so it shows no badge.
+var liveClip=null;
+var liveWired=false;
+function liveEls(){
+  return {btn:document.getElementById('lb-live'),vid:document.getElementById('lb-live-vid'),img:document.getElementById('lb-img')};
+}
+function stopLive(){
+  var e=liveEls();
+  if(!e.vid)return;
+  e.vid.pause();
+  e.vid.hidden=true;
+}
+// Wired on the first setupLive, when the lightbox markup is certainly there.
+function wireLive(e){
+  if(liveWired)return;
+  liveWired=true;
+  e.btn.addEventListener('mouseenter',function(){playLive(false);});
+  // Leaving ends a hover's playback; a click's runs to its end.
+  e.btn.addEventListener('mouseleave',function(){if(e.vid.muted)stopLive();});
+  e.btn.addEventListener('click',function(ev){ev.stopPropagation();playLive(true);});
+  e.vid.addEventListener('ended',stopLive);
+  e.vid.addEventListener('error',function(){
+    // Removing the src fires an error of its own, which is not a failure.
+    if(!e.vid.getAttribute('src'))return;
+    stopLive();
+    e.btn.classList.add('broken');
+    e.btn.title='Motion cannot be played in this browser';
+  });
+}
+function setupLive(meta){
+  var e=liveEls();
+  if(!e.btn||!e.vid)return;
+  wireLive(e);
+  stopLive();
+  liveClip=(typeof LIVE_SERVER!=='undefined'&&LIVE_SERVER&&meta&&meta.live_clip)?meta.live_clip:null;
+  e.btn.hidden=!liveClip;
+  e.btn.classList.remove('broken');
+  e.btn.title='Live Photo: hover to play, click for sound';
+  e.vid.removeAttribute('src');
+}
+function playLive(withSound){
+  var e=liveEls();
+  if(!liveClip||e.btn.classList.contains('broken'))return;
+  var url='/api/files/'+encodeURIComponent(liveClip)+'/raw';
+  if(e.vid.getAttribute('src')!==url)e.vid.src=url;
+  // Over the image, in the same box, whatever the stage's layout.
+  var a=e.img.getBoundingClientRect(),s=e.img.closest('.lb-stage').getBoundingClientRect();
+  e.vid.style.left=(a.left-s.left)+'px';
+  e.vid.style.top=(a.top-s.top)+'px';
+  e.vid.style.width=a.width+'px';
+  e.vid.style.height=a.height+'px';
+  e.vid.muted=!withSound;
+  e.vid.hidden=false;
+  try{e.vid.currentTime=0;}catch(_){}
+  var p=e.vid.play(); if(p&&p.catch)p.catch(function(){});
 }
 // Fullscreen the whole lightbox, so the arrows and the info panel stay
 // usable at screen size. The glyph stays put; the aria/title text carries

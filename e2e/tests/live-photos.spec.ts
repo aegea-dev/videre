@@ -32,3 +32,67 @@ test("a Live Photo clip's lightbox says what it is", async ({ page, liveGallery 
   await openNamed(page, "kısa.mp4");
   await expect(page.locator("#lbMeta .lb-live-row")).toHaveCount(0);
 });
+
+async function clipHashOf(page: Page, name: string): Promise<string> {
+  return page
+    .locator("#gallery [data-lb-meta]")
+    .evaluateAll(
+      (els, n) => els.map((e) => JSON.parse(e.getAttribute("data-lb-meta")!)).find((m) => m.name === n)!.live_clip,
+      name
+    );
+}
+
+test("hovering a Live Photo's badge shows its clip over the still, leaving hides it", async ({ page, liveGallery }) => {
+  await page.goto(liveGallery.baseURL);
+  await expect(page.locator("#gallery [data-lb-meta]")).toHaveCount(4);
+  const clip = await clipHashOf(page, "IMG_4453.JPG");
+  expect(clip).toBeTruthy();
+  // Never answered: the clip neither plays nor fails while the test looks.
+  await page.route(`**/api/files/${clip}/raw`, () => {});
+  await openNamed(page, "IMG_4453.JPG");
+  const badge = page.locator("#lb-live");
+  await expect(badge).toBeVisible();
+  // The stage resizes to the still once it loads, moving the badge; hover after.
+  await page.waitForFunction(() => {
+    const i = document.getElementById("lb-img") as HTMLImageElement;
+    return i.complete && i.naturalWidth > 0;
+  });
+  await badge.hover();
+  const vid = page.locator("#lb-live-vid");
+  await expect(vid).toBeVisible();
+  await expect(vid).toHaveAttribute("src", `/api/files/${clip}/raw`);
+  expect(await vid.evaluate((v: HTMLVideoElement) => v.muted)).toBe(true);
+  await page.mouse.move(1, 1);
+  await expect(vid).toBeHidden();
+  await expect(page.locator("#lb-img")).toBeVisible();
+});
+
+test("a clip the browser cannot play strikes the badge and keeps the still", async ({ page, liveGallery }) => {
+  await page.goto(liveGallery.baseURL);
+  await expect(page.locator("#gallery [data-lb-meta]")).toHaveCount(4);
+  const clip = await clipHashOf(page, "IMG_4453.JPG");
+  await page.route(`**/api/files/${clip}/raw`, (route) =>
+    route.fulfill({ status: 200, contentType: "video/quicktime", body: Buffer.from("not a video at all") })
+  );
+  await openNamed(page, "IMG_4453.JPG");
+  await expect(page.locator("#lb-live")).toBeVisible();
+  // The stage resizes to the still once it loads, moving the badge; hover after.
+  await page.waitForFunction(() => {
+    const i = document.getElementById("lb-img") as HTMLImageElement;
+    return i.complete && i.naturalWidth > 0;
+  });
+  await page.locator("#lb-live").hover();
+  await expect(page.locator("#lb-live")).toHaveClass(/broken/);
+  await expect(page.locator("#lb-live")).toHaveAttribute("title", "Motion cannot be played in this browser");
+  await expect(page.locator("#lb-live-vid")).toBeHidden();
+  await expect(page.locator("#lb-img")).toBeVisible();
+});
+
+test("a still with no clip, and a clip, show no LIVE badge", async ({ page, liveGallery }) => {
+  await page.goto(liveGallery.baseURL);
+  await openNamed(page, "deniz.jpg");
+  await expect(page.locator("#lb-live")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await openNamed(page, "IMG_4453.MP4");
+  await expect(page.locator("#lb-live")).toBeHidden();
+});
