@@ -13,7 +13,7 @@ server started. You can call it from your own local tools, but it is not a
 hosted service and should not be exposed to other machines.
 
 ```bash
-videre gallery --browse
+videre gallery --no-browse
 videre gallery --port 8080
 ```
 

@@ -37,9 +37,17 @@ pub struct GalleryArgs {
     #[arg(long)]
     port: Option<u16>,
 
-    /// Open the gallery in your browser once the server is listening
+    /// Do not open a browser: by default the gallery opens in your browser
+    /// once the server is listening
     #[arg(long)]
-    browse: bool,
+    no_browse: bool,
+}
+
+impl GalleryArgs {
+    /// Opening the browser is the default; `--no-browse` turns it off.
+    fn opens_browser(&self) -> bool {
+        !self.no_browse
+    }
 }
 
 // Kept fail-closed in main's dispatch until C8 binds the server's image, cache
@@ -59,7 +67,7 @@ pub fn run(args: GalleryArgs, ctx: &CommandContext) -> anyhow::Result<()> {
     )?;
     // Held across serving: dropped, and so stopped, once the server returns.
     let _watch = watch_child::start(ctx);
-    server::serve_gallery(ctx, model_id, args.port, args.browse)
+    server::serve_gallery(ctx, model_id, args.port, args.opens_browser())
 }
 
 #[cfg(test)]
@@ -80,6 +88,18 @@ mod tests {
         assert_eq!(
             Wrap::parse_from(["gallery", "--port", "9000"]).args.port,
             Some(9000)
+        );
+    }
+
+    #[test]
+    fn the_browser_opens_unless_no_browse_is_given() {
+        assert!(Wrap::parse_from(["gallery"]).args.opens_browser());
+        assert!(!Wrap::parse_from(["gallery", "--no-browse"])
+            .args
+            .opens_browser());
+        assert!(
+            Wrap::try_parse_from(["gallery", "--browse"]).is_err(),
+            "--browse is gone: opening is the default"
         );
     }
 }

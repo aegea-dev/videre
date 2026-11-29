@@ -213,7 +213,7 @@ impl Server {
             .unwrap()
             .port();
         let child = cmd
-            .args(["gallery", "--port", &port.to_string()])
+            .args(["gallery", "--no-browse", "--port", &port.to_string()])
             .spawn()
             .expect("failed to spawn videre gallery");
         let server = Server { child, port };

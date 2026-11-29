@@ -11,8 +11,8 @@ photos are saved to the library database, and rotating a photo updates its
 orientation in the file itself.
 
 ```bash
-videre gallery                  # http://127.0.0.1:7878
-videre gallery --browse         # ...and open it in your browser
+videre gallery                  # http://127.0.0.1:7878, opened in your browser
+videre gallery --no-browse      # ...without opening a browser
 videre gallery --port 8080      # use exactly this port
 ```
 
@@ -402,7 +402,7 @@ on the defaults, shows a banner saying why, and saves nothing until you fix or
 delete the file, so hand edits are never overwritten.
 
 **Reopening where you left off.** The address `videre gallery` prints, and the
-page `--browse` opens, is the last page you visited in that library, such as a
+page your browser opens, is the last page you visited in that library, such as a
 day in the Date view or a place on the map. Opening the bare address still
 lands on the Library tab.
 
@@ -515,7 +515,7 @@ page keeps its own Sort by control.
 | `--library <DIR>` | Select a different library (default: the current directory) |
 | `--model <MODEL>` | Embedding model backing similarity search |
 | `--port <PORT>` | Port to listen on. Omitted: start at 7878 and advance to the next free port if taken. Given: use exactly that port (fails if busy); `0` lets the OS choose |
-| `--browse` | Open a browser once the server is listening, at the page you last visited in this library |
+| `--no-browse` | Do not open a browser. Without it, the gallery opens in your browser once the server is listening, at the page you last visited in this library |
 
 ## Recluster
 
