@@ -2997,6 +2997,10 @@ struct SearchQuery {
     limit: Option<usize>,
     /// Where this page starts in the ranking, so the Search page can show more.
     offset: Option<usize>,
+    /// Order the ranked set by a Files field (`FileSort`) instead of by score;
+    /// absent or `similarity` keeps the score order.
+    sort: Option<String>,
+    dir: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -3023,6 +3027,12 @@ async fn handle_query_suggest(
 }
 
 /// Rank the library, and return only a ranking.
+///
+/// The ranked set is every file at or above the floor (`similar_min_score`
+/// for an example, `search_min_match` for words): `total` counts all of it
+/// and `floor` names the floor, so the page can say what it holds. `sort`
+/// orders that whole set by a Files field before paging, through the Files
+/// page's own query, so the two pages never order files differently.
 ///
 /// :warning: **Rows are deliberately not returned here.** The client already
 /// fetches rows by hash through `/api/files?hashes=`, so returning them would be
@@ -3061,12 +3071,17 @@ async fn handle_search(
     }
     let limit = sq.limit.unwrap_or(24).clamp(1, MAX_LIMIT);
     let offset = sq.offset.unwrap_or(0);
-    // Ranked through the end of this page, plus one for the example, which
-    // ranks itself first and is dropped below (without it a page of one `like`
-    // result came back empty), plus one more to tell whether a next page
-    // exists. A ranked search's `total` counts only what was ranked, so it
-    // cannot answer that.
-    let top_k = offset.saturating_add(limit).saturating_add(2);
+    // The whole set above the floor: its size is the page's count, and a sort
+    // orders all of it, not the first page. Ranking already scores every
+    // vector, so keeping them all costs only the rows past the floor.
+    let top_k = usize::MAX;
+    let by_score = matches!(sq.sort.as_deref(), None | Some("similarity"));
+    let file_sort = FileSort::from_query(sq.sort.as_deref(), sq.dir.as_deref());
+    let floor = if sq.like.is_some() {
+        state.context.library.settings.similar_min_score
+    } else {
+        state.context.library.settings.search_min_match
+    };
     // Kept out of the closure: needed again below to drop the example from its
     // own results.
     let example = sq.like.clone();
@@ -3075,7 +3090,9 @@ async fn handle_search(
     // ~900ms: the first ranking query loads the model. Every other handler here
     // does milliseconds of SQLite and gets away with blocking the runtime; this
     // one would stall every concurrent request, thumbnails included.
+    let search_state = state.clone();
     let hits = tokio::task::spawn_blocking(move || {
+        let state = search_state;
         let args = crate::commands::search::SearchArgs {
             html: None,
             media: crate::commands::selection_args::MediaArgs::default(),
@@ -3122,26 +3139,57 @@ async fn handle_search(
     // itself, and "things like this one" that begins with this one wastes the
     // first and best slot. The in-page version skipped its own index for the
     // same reason; the UI shows the query separately.
-    let ranked: Vec<_> = hits
+    let ranked: Vec<(String, f32)> = hits
         .results
         .iter()
         .filter(|h| h.hash.as_deref() != example.as_deref())
+        .filter_map(|h| Some((h.hash.clone()?, h.score.unwrap_or(0.0))))
         .collect();
-    let more = ranked.len() > offset.saturating_add(limit);
-    let results: Vec<_> = ranked.into_iter().skip(offset).take(limit).collect();
+    let total = ranked.len();
 
-    let mut out = format!(
-        "{{\"total\":{},\"more\":{more},\"results\":[",
-        hits.total_matches
-    );
-    for (i, hit) in results.iter().enumerate() {
+    // Score order pages the ranking as it stands. Any other order pages the
+    // same set through the Files page's own query, one row per hash (the KEEP
+    // set), so a Similar page and the Library order files identically.
+    let (page, more): (Vec<(String, f32)>, bool) = if by_score {
+        let more = total > offset.saturating_add(limit);
+        (ranked.into_iter().skip(offset).take(limit).collect(), more)
+    } else {
+        let scores: std::collections::HashMap<String, f32> = ranked.into_iter().collect();
+        let set: std::collections::HashSet<String> = scores.keys().cloned().collect();
+        // One lock for both: the temporary table belongs to this connection,
+        // which `/api/files` shares.
+        let conn = state.conn.lock().map_err(poisoned)?;
+        load_query_hashes(&conn, &set).map_err(internal)?;
+        let (rows, set_total) = query_files_page_within(
+            &conn,
+            "date",
+            None,
+            offset as i64,
+            limit as i64,
+            None,
+            file_sort,
+            true,
+        )
+        .map_err(internal)?;
+        let more = (offset + rows.len()) < set_total as usize;
+        let page = rows
+            .into_iter()
+            .map(|(f, _)| {
+                let score = scores.get(&f.hash).copied().unwrap_or(0.0);
+                (f.hash, score)
+            })
+            .collect();
+        (page, more)
+    };
+
+    let mut out = format!("{{\"total\":{total},\"more\":{more},\"floor\":{floor},\"results\":[");
+    for (i, (hash, score)) in page.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
         out.push_str(&format!(
-            "{{\"hash\":{},\"score\":{}}}",
-            json_str(hit.hash.as_deref().unwrap_or("")),
-            hit.score.unwrap_or(0.0)
+            "{{\"hash\":{},\"score\":{score}}}",
+            json_str(hash)
         ));
     }
     out.push_str("]}");
