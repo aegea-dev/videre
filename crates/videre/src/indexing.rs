@@ -63,6 +63,7 @@ pub fn index_paths(
     let records = batch.records;
     videre::sqlite_output::resolve_unresolved(conn)?;
     videre::sqlite_output::orient_unoriented(conn)?;
+    videre::sqlite_output::identify_live_photos(conn)?;
     let changed: std::collections::HashSet<String> =
         records.iter().map(|r| r.path.clone()).collect();
     crate::xmp::reconcile_xmp_in(conn, library, prec, &changed, silent)?;

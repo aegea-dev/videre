@@ -145,6 +145,7 @@ mod tests {
             codec: None,
             date_source: None,
             mvhd_unix: None,
+            live_photo_id: None,
         }
     }
 

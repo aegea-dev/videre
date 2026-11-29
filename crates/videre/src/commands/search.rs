@@ -1075,6 +1075,7 @@ mod tests {
             label: Some("Green".into()),
             liked: true,
             creation: false,
+            live: false,
             tags: vec!["beach".into(), "sea".into()],
             query: None,
         };

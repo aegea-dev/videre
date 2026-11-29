@@ -1,0 +1,18 @@
+live_1s.mp4 and live_still.jpg are a synthetic Live Photo pair: one content
+identifier, 5C0D2A1E-8F3B-4E6A-9C71-0D4B2E8A6F13, in the clip's moov keys
+and in the still's Apple MakerNote, as an iPhone writes them. No real
+photo's data is in either.
+
+live_1s.mp4 is testsrc_1s.mp4 with the key added:
+
+exiftool -o live_1s.mp4 '-Keys:ContentIdentifier=5C0D2A1E-8F3B-4E6A-9C71-0D4B2E8A6F13' testsrc_1s.mp4
+
+live_still.jpg is tiny.jpg with a one-entry Apple MakerNote (header
+"Apple iOS\0", version 1, "MM", one entry: tag 0x0011, ASCII, 37 bytes at
+offset 32), written by:
+
+exiftool -o live_still.jpg '-MakerNotes<=apple-note.bin' tiny.jpg
+
+The content key leaves metadata out, so each hashes like the file it was
+made from: never scan live_1s.mp4 beside testsrc_1s.mp4, or live_still.jpg
+beside tiny.jpg, in one test library.

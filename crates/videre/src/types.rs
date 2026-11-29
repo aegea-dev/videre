@@ -47,6 +47,11 @@ pub struct FileRecord {
     /// came from there. Never serialised.
     #[serde(skip)]
     pub mvhd_unix: Option<i64>,
+    /// An iPhone Live Photo's content identifier (`videre_core::live_photo`),
+    /// from the clip's moov keys or the still's Apple MakerNote. Stored, not
+    /// part of any JSON output.
+    #[serde(skip)]
+    pub live_photo_id: Option<String>,
 }
 
 #[derive(Debug)]
@@ -200,6 +205,7 @@ mod tests {
             codec: None,
             date_source: None,
             mvhd_unix: None,
+            live_photo_id: None,
         };
         let json = serde_json::to_string(&record).unwrap();
         assert!(json.contains("\"path\":\"/photos/img.jpg\""));
@@ -236,6 +242,7 @@ mod tests {
             codec: None,
             date_source: None,
             mvhd_unix: None,
+            live_photo_id: None,
         };
         let json = serde_json::to_string(&record).unwrap();
         assert!(json.contains("\"exif_date\":\"2023-08-15T14:30:00\""));
@@ -266,6 +273,7 @@ mod tests {
             codec: None,
             date_source: None,
             mvhd_unix: None,
+            live_photo_id: None,
         };
         let json = serde_json::to_string(&record).unwrap();
         assert!(!json.contains("exif_date"));
@@ -295,6 +303,7 @@ mod tests {
             codec: None,
             date_source: None,
             mvhd_unix: None,
+            live_photo_id: None,
         }
     }
 

@@ -359,8 +359,14 @@ export const test = base.extend<
     searchGallery: GallerySession;
     emptyGallery: GallerySession;
     heicGallery: GallerySession;
+    liveGallery: GallerySession;
   },
-  { galleryServer: GallerySession; sortedGalleryServer: GallerySession; searchGalleryServer: GallerySession }
+  {
+    galleryServer: GallerySession;
+    sortedGalleryServer: GallerySession;
+    searchGalleryServer: GallerySession;
+    liveGalleryServer: GallerySession;
+  }
 >({
   searchGalleryServer: [async ({}, use) => {
     // Three distinct images (marks and vectors are keyed by content) with
@@ -381,6 +387,25 @@ export const test = base.extend<
   }, { scope: "worker" }],
   searchGallery: async ({ searchGalleryServer }, use) => {
     await use(await withDefaultSettings(searchGalleryServer));
+  },
+  liveGalleryServer: [async ({}, use) => {
+    // A Live Photo pair sharing one content identifier, a real short clip,
+    // and a still with no clip. Each file is a distinct image (see
+    // tests/fixtures/live_photo.txt on why not tiny.jpg or testsrc_1s.mp4).
+    const session = await startGalleryWith([
+      { name: "IMG_4453.MP4", fixture: "live_1s.mp4" },
+      { name: "IMG_4453.JPG", fixture: "live_still.jpg" },
+      { name: "kısa.mp4", fixture: "red_1s.mp4" },
+      { name: "deniz.jpg", fixture: "sample_with_exif.jpg" }
+    ]);
+    try {
+      await use(session);
+    } finally {
+      await stopGallery(session);
+    }
+  }, { scope: "worker" }],
+  liveGallery: async ({ liveGalleryServer }, use) => {
+    await use(await withDefaultSettings(liveGalleryServer));
   },
   galleryServer: [async ({}, use) => {
     const session = await startGallery();

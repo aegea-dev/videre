@@ -103,6 +103,13 @@ One server, every view on its own route. The lightbox shows each photo's named
 faces, clicking one jumps to that person, and places are reverse-geocoded on
 demand.
 
+An iPhone Live Photo is a still and a short clip. In the grid the clip has its
+own ring badge, not the play badge, and `-is:live` in the search box hides
+the clips. When the still's clip is in the library, the still's lightbox
+shows a **LIVE** badge: hover it to play the motion without sound, or click
+it to play once with sound. A clip your browser cannot play crosses the badge
+out, and the still stays.
+
 | Route | Shows |
 |---|---|
 | [/](http://127.0.0.1:7878/) | Every file |

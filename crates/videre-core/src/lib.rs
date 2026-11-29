@@ -33,6 +33,7 @@ pub mod library_state;
 pub mod library_stats;
 #[cfg(test)]
 pub(crate) mod library_test_support;
+pub mod live_photo;
 pub mod location;
 pub mod location_cluster;
 pub mod marks;

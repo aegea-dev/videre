@@ -45,8 +45,9 @@ use std::time::Duration;
 /// resolved capture date (`capture_date`, `date_source`) and where a row's GPS
 /// came from (`gps_source`), in place. Version 6 marks whether the stored size
 /// is the displayed one (`dims_oriented`). Version 7 drops face learning,
-/// which left videre.
-const SCHEMA_VERSION: i64 = 7;
+/// which left videre. Version 8 adds the Live Photo identifier
+/// (`live_photo_id`).
+const SCHEMA_VERSION: i64 = 8;
 
 /// How long every open waits for a concurrent writer before failing, so two
 /// videre processes on one library surface as a bounded error rather than
@@ -94,6 +95,10 @@ const FILE_HASHES_COLUMNS: &[(&str, &str)] = &[
     // rotation mark (`videre::display_size`). NULL = stored before that, put
     // right by the next scan from the file's header, without rehashing.
     ("dims_oriented", "INTEGER"),
+    // A Live Photo's content identifier, shared by its still and its clip
+    // (`crate::live_photo`). NULL = not read yet, read by the next scan from
+    // the file's header without rehashing; '' = none.
+    ("live_photo_id", "TEXT"),
 ];
 
 /// The complete current `faces` schema, verified after preparation.
@@ -196,6 +201,7 @@ pub fn ensure_scan_schema(conn: &Connection) -> rusqlite::Result<()> {
     add_missing_columns(conn, "file_hashes", FILE_HASHES_COLUMNS)?;
     ensure_hash_index(conn)?;
     ensure_capture_date_index(conn)?;
+    ensure_live_photo_index(conn)?;
     // Optional cache: its absence must not make an otherwise current library
     // unreadable or require a schema-version upgrade.
     crate::ignored_files::ensure_table(conn)?;
@@ -305,6 +311,13 @@ pub fn ensure_hash_index(conn: &Connection) -> rusqlite::Result<()> {
 fn ensure_capture_date_index(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_file_hashes_capture_date ON file_hashes(capture_date);",
+    )
+}
+
+/// Index the Live Photo identifier the gallery pairs stills and clips by.
+fn ensure_live_photo_index(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_file_hashes_live_photo_id ON file_hashes(live_photo_id);",
     )
 }
 
@@ -488,6 +501,33 @@ fn upgrade_v6_to_v7(conn: &Connection) -> Result<()> {
     }
 }
 
+/// Add `live_photo_id`. Additive: every row stays, with the column NULL,
+/// which the next scan settles from the file's header, without rehashing
+/// (`videre::sqlite_output::identify_live_photos`).
+fn upgrade_v7_to_v8(conn: &Connection) -> Result<()> {
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let result = (|| -> Result<()> {
+        anyhow::ensure!(
+            user_version(conn)? == 7,
+            "expected schema 7 for the Live Photo upgrade"
+        );
+        add_missing_columns(conn, "file_hashes", FILE_HASHES_COLUMNS)?;
+        ensure_live_photo_index(conn)?;
+        conn.pragma_update(None, "user_version", 8)?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            conn.execute_batch("COMMIT")?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
 /// Every in-place upgrade from `version` to the current schema, in order.
 fn upgrade_from(conn: &Connection) -> Result<()> {
     if user_version(conn)? == 3 {
@@ -501,6 +541,9 @@ fn upgrade_from(conn: &Connection) -> Result<()> {
     }
     if user_version(conn)? == 6 {
         upgrade_v6_to_v7(conn)?;
+    }
+    if user_version(conn)? == 7 {
+        upgrade_v7_to_v8(conn)?;
     }
     Ok(())
 }
@@ -1284,8 +1327,66 @@ mod tests {
             BEFORE DELETE ON face_learning_events
             BEGIN SELECT RAISE(ABORT, 'immutable'); END;";
 
+    /// A schema 7 library: the column schema 8 added is dropped again.
+    fn make_v7(conn: &Connection) {
+        conn.execute_batch(
+            "DROP INDEX IF EXISTS idx_file_hashes_live_photo_id;
+             ALTER TABLE file_hashes DROP COLUMN live_photo_id;",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 7).unwrap();
+    }
+
+    /// Schema 8 adds the Live Photo identifier in place: every row stays,
+    /// with the column NULL for the next scan to read from the file's header.
+    #[test]
+    fn v7_upgrade_adds_the_live_photo_column_and_keeps_every_row() {
+        let (_temp, ctx) = library();
+        let conn = initialize(&ctx).unwrap();
+        make_v7(&conn);
+        let path = ctx.paths.root.join("Fotoğraflar/Gökçe_canlı.mov");
+        conn.execute(
+            "INSERT INTO file_hashes(path,hash,ext) VALUES(?1,'hcanli','mov')",
+            [path.to_string_lossy()],
+        )
+        .unwrap();
+        drop(conn);
+
+        let conn = open_existing(&ctx).unwrap();
+        assert_eq!(user_version(&conn).unwrap(), SCHEMA_VERSION);
+        let row: (String, Option<String>) = conn
+            .query_row("SELECT hash, live_photo_id FROM file_hashes", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(row, ("hcanli".to_string(), None));
+        let indexed: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master
+                 WHERE type='index' AND name='idx_file_hashes_live_photo_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(indexed, 1);
+    }
+
+    #[test]
+    fn read_only_v7_refuses_without_writing() {
+        let (_temp, ctx) = library();
+        let conn = initialize(&ctx).unwrap();
+        make_v7(&conn);
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .unwrap();
+        drop(conn);
+        let before = std::fs::read(&ctx.paths.db).unwrap();
+        assert!(open_existing_read_only(&ctx).is_err());
+        assert_eq!(std::fs::read(&ctx.paths.db).unwrap(), before);
+    }
+
     /// A schema 6 library: the face-learning tables schema 7 dropped are back.
     fn make_v6(conn: &Connection) {
+        make_v7(conn);
         conn.execute_batch(LEARNING_TABLES_V6).unwrap();
         conn.pragma_update(None, "user_version", 6).unwrap();
     }

@@ -38,6 +38,7 @@ struct ExifData {
     gps_lon: Option<f64>,
     width: Option<u32>,
     height: Option<u32>,
+    live_photo_id: Option<String>,
 }
 
 /// What `hash_file` records about a file's contents, from whichever extractor
@@ -58,6 +59,7 @@ struct ExtractedMeta {
     height: Option<u32>,
     duration_secs: Option<f64>,
     codec: Option<String>,
+    live_photo_id: Option<String>,
 }
 
 impl From<ExifData> for ExtractedMeta {
@@ -80,6 +82,7 @@ impl From<ExifData> for ExtractedMeta {
             // Images have neither; the columns stay NULL.
             duration_secs: None,
             codec: None,
+            live_photo_id: d.live_photo_id,
         }
     }
 }
@@ -96,6 +99,7 @@ impl From<videre_core::video_meta::VideoMeta> for ExtractedMeta {
             height: v.height,
             duration_secs: v.duration_secs,
             codec: v.codec,
+            live_photo_id: v.content_id,
         }
     }
 }
@@ -127,6 +131,38 @@ fn extract_gps(exif: &exif::Exif, coord_tag: Tag, ref_tag: Tag, negative_ref: u8
     } else {
         None
     }
+}
+
+/// A still read for a Live Photo identifier: JPEG and HEIC, the formats
+/// measured to carry it. TIFF (and DNG, which reports TIFF) is left out: its
+/// EXIF reader walks the whole file, which the caller's fixed read timeout
+/// does not allow for.
+fn is_live_still_mime(m: &str) -> bool {
+    m == "image/jpeg" || m == "image/heic"
+}
+
+/// Whether a file of this type can carry a Live Photo identifier: a JPEG or
+/// HEIC still, or a video. Every other row, TIFF and DNG included, is
+/// settled without a read.
+pub fn may_carry_live_photo_id(mime: Option<&str>, ext: &str) -> bool {
+    videre_core::mime_probe::effective_mime(mime, ext)
+        .is_some_and(|m| is_live_still_mime(m) || videre_core::mime_probe::is_video_mime(m))
+}
+
+/// The Live Photo identifier in one file's header, for a row stored before
+/// it was read: `Some("")` when the file has none, `None` when it cannot be
+/// opened now (a drive not plugged in), to be tried again later. The caller
+/// bounds the read.
+pub fn live_photo_id_of(path: &Path, mime: Option<&str>, ext: &str) -> Option<String> {
+    let mut file = File::open(path).ok()?;
+    let id = match videre_core::mime_probe::effective_mime(mime, ext) {
+        Some(m) if is_live_still_mime(m) => extract_exif_file(file).live_photo_id,
+        Some(m) if videre_core::mime_probe::is_video_mime(m) => {
+            videre_core::video_meta::read_file_in_progress(&mut file).content_id
+        }
+        _ => None,
+    };
+    Some(id.unwrap_or_default())
 }
 
 fn extract_exif_file<R: Read + Seek>(mut file: R) -> ExifData {
@@ -176,6 +212,13 @@ fn extract_exif_file<R: Read + Seek>(mut file: R) -> ExifData {
     // GPS
     result.gps_lat = extract_gps(&exif, Tag::GPSLatitude, Tag::GPSLatitudeRef, b'S');
     result.gps_lon = extract_gps(&exif, Tag::GPSLongitude, Tag::GPSLongitudeRef, b'W');
+
+    // A Live Photo's still names its clip in Apple's MakerNote.
+    if let Some(field) = exif.get_field(Tag::MakerNote, In::PRIMARY) {
+        if let Value::Undefined(ref bytes, _) = field.value {
+            result.live_photo_id = videre_core::live_photo::content_id_from_maker_note(bytes);
+        }
+    }
 
     result
 }
@@ -363,6 +406,7 @@ fn hash_open_file(
         codec: meta.codec,
         date_source: meta.date_source.map(|s| s.as_str().to_string()),
         mvhd_unix: meta.mvhd_unix,
+        live_photo_id: meta.live_photo_id,
     })
 }
 
@@ -377,6 +421,16 @@ fn system_time_to_iso(t: SystemTime) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_jpeg_heic_and_video_may_carry_a_live_photo_id() {
+        use super::may_carry_live_photo_id as may;
+        assert!(!may(Some("image/tiff"), "tif"));
+        assert!(!may(Some("image/tiff"), "dng"));
+        assert!(may(Some("image/jpeg"), "jpg"));
+        assert!(may(Some("image/heic"), "heic"));
+        assert!(may(Some("video/quicktime"), "mov"));
+    }
+
     use super::*;
     use std::fs;
     use tempfile::tempdir;

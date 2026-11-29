@@ -248,6 +248,49 @@ pub fn orient_unoriented(conn: &rusqlite::Connection) -> anyhow::Result<usize> {
     Ok(sized.len())
 }
 
+/// Settle every row stored before the Live Photo identifier was read
+/// (`live_photo_id IS NULL`): a still or a video gets its header read, any
+/// other file is settled as having none. No file is hashed. A file that
+/// cannot be read now stays NULL and is tried again by a later scan.
+/// Returns how many rows it settled.
+pub fn identify_live_photos(conn: &rusqlite::Connection) -> anyhow::Result<usize> {
+    let rows: Vec<(String, Option<String>, String)> = conn
+        .prepare(
+            "SELECT path, mime, coalesce(ext, '') FROM file_hashes
+             WHERE live_photo_id IS NULL",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    use videre_core::io_timeout::{run_with_timeout, DEFAULT_IO_TIMEOUT};
+    let mut settled: Vec<(String, String)> = Vec::new();
+    for (path, mime, ext) in rows {
+        if !crate::hasher::may_carry_live_photo_id(mime.as_deref(), &ext) {
+            settled.push((path, String::new()));
+            continue;
+        }
+        // A header read, so the constant timeout, not a size-scaled one.
+        let owned = std::path::PathBuf::from(&path);
+        let Ok(Some(id)) = run_with_timeout(DEFAULT_IO_TIMEOUT, move || {
+            crate::hasher::live_photo_id_of(&owned, mime.as_deref(), &ext)
+        }) else {
+            continue;
+        };
+        settled.push((path, id));
+    }
+    let tx = conn.unchecked_transaction()?;
+    {
+        let mut update = tx.prepare("UPDATE file_hashes SET live_photo_id = ?2 WHERE path = ?1")?;
+        for (path, id) in &settled {
+            update.execute(params![path, id])?;
+        }
+    }
+    tx.commit()?;
+    Ok(settled.len())
+}
+
 #[cfg(test)]
 fn write_records_to(conn: &rusqlite::Connection, records: &[FileRecord]) -> Result<()> {
     write_scan_to(conn, records, &[])
@@ -277,9 +320,9 @@ fn write_scan_to(
                 (path, hash, size_bytes, created_at, modified_at, ext, mime,
                  phash, exif_date, gps_lat, gps_lon, width, height,
                  duration_secs, codec, meta_hash, capture_date, date_source,
-                 gps_source, dims_oriented)
+                 gps_source, dims_oriented, live_photo_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
-                     ?14, ?15, ?16, ?17, ?18, ?19, 1)
+                     ?14, ?15, ?16, ?17, ?18, ?19, 1, ?20)
              ON CONFLICT(path) DO UPDATE SET
                 hash = excluded.hash,
                 meta_hash = excluded.meta_hash,
@@ -301,7 +344,8 @@ fn write_scan_to(
                 codec = excluded.codec,
                 capture_date = excluded.capture_date,
                 date_source = excluded.date_source,
-                gps_source = excluded.gps_source",
+                gps_source = excluded.gps_source,
+                live_photo_id = excluded.live_photo_id",
         )?;
 
         for r in records {
@@ -326,6 +370,8 @@ fn write_scan_to(
                 resolved.capture_date,
                 resolved.date_source,
                 resolved.gps_source,
+                // Every scanned row is settled: the identifier, or '' for none.
+                r.live_photo_id.clone().unwrap_or_default(),
             ])?;
         }
     }
@@ -383,6 +429,7 @@ pub fn file_record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileRec
         codec: row.get(14)?,
         date_source: None,
         mvhd_unix: None,
+        live_photo_id: None,
         meta_hash: row.get(15)?,
     })
 }
@@ -411,6 +458,7 @@ mod tests {
             codec: None,
             date_source: None,
             mvhd_unix: None,
+            live_photo_id: None,
         }
     }
 
