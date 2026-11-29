@@ -10,7 +10,7 @@
 //! kamadak-exif does), hence the small reader below.
 
 use rusqlite::Connection;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The content identifier in an Apple MakerNote, as `kamadak-exif` returns
 /// its bytes. `None` for any other maker's note, a note without the tag, or
@@ -78,6 +78,41 @@ pub fn clip_hashes(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
         }
     }
     Ok(out)
+}
+
+/// The clip each identifier names: one hash per identifier, the first path
+/// when a clip has copies. Computed on every call and never stored, so
+/// removing either file ends the pairing with nothing to clean up.
+pub fn clips_for(conn: &Connection, ids: &[&str]) -> rusqlite::Result<HashMap<String, String>> {
+    // Below the 999-variable limit of older SQLite builds.
+    const BATCH: usize = 900;
+    let mut best: HashMap<String, (String, String)> = HashMap::new();
+    for batch in ids.chunks(BATCH) {
+        let marks = vec!["?"; batch.len()].join(",");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT live_photo_id, path, hash, mime, coalesce(ext, '')
+             FROM file_hashes WHERE live_photo_id IN ({marks})"
+        ))?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(batch.iter()), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, path, hash, mime, ext) = row?;
+            if !is_video(mime.as_deref(), &ext) {
+                continue;
+            }
+            if best.get(&id).is_none_or(|(p, _)| path < *p) {
+                best.insert(id, (path, hash));
+            }
+        }
+    }
+    Ok(best.into_iter().map(|(id, (_, hash))| (id, hash)).collect())
 }
 
 #[cfg(test)]

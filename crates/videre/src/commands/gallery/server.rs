@@ -874,7 +874,7 @@ mod location_cluster_tests {
                     gps_lat REAL,
                     gps_lon REAL,
                     width INTEGER,
-                    height INTEGER,
+                    height INTEGER, mime TEXT, live_photo_id TEXT,
                     location_cluster_id INTEGER
                  );
                  INSERT INTO file_hashes
@@ -940,7 +940,7 @@ mod location_cluster_tests {
                     path TEXT PRIMARY KEY, hash TEXT NOT NULL, size_bytes INTEGER,
                     ext TEXT, created_at TEXT, modified_at TEXT, exif_date TEXT, capture_date TEXT,
                     gps_lat REAL, gps_lon REAL, width INTEGER, height INTEGER,
-                    location_cluster_id INTEGER
+                    mime TEXT, live_photo_id TEXT, location_cluster_id INTEGER
                 );",
             )
             .unwrap();
@@ -978,7 +978,7 @@ mod location_cluster_tests {
                     path TEXT PRIMARY KEY, hash TEXT NOT NULL, size_bytes INTEGER,
                     ext TEXT, created_at TEXT, modified_at TEXT, exif_date TEXT, capture_date TEXT,
                     gps_lat REAL, gps_lon REAL, width INTEGER, height INTEGER,
-                    location_name TEXT, location_cluster_id INTEGER
+                    mime TEXT, live_photo_id TEXT, location_name TEXT, location_cluster_id INTEGER
                 );
                 INSERT INTO file_hashes
                     (path, hash, size_bytes, ext, gps_lat, gps_lon, location_name, location_cluster_id)
@@ -1048,7 +1048,7 @@ mod location_cluster_tests {
                     path TEXT PRIMARY KEY, hash TEXT NOT NULL, size_bytes INTEGER,
                     ext TEXT, created_at TEXT, modified_at TEXT, exif_date TEXT, capture_date TEXT,
                     gps_lat REAL, gps_lon REAL, width INTEGER, height INTEGER,
-                    location_cluster_id INTEGER
+                    mime TEXT, live_photo_id TEXT, location_cluster_id INTEGER
                 );
                 INSERT INTO file_hashes
                     (path, hash, size_bytes, ext, exif_date, gps_lat, gps_lon)

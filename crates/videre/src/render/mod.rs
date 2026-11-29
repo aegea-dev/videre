@@ -25,6 +25,52 @@ pub(crate) struct FileRow {
     /// The resolved capture date (`videre_core::capture_date`), what the
     /// browser shows and groups by; NULL until the row is resolved.
     pub(crate) capture_date: Option<String>,
+    /// The detected type, to tell a Live Photo's clip from its still.
+    pub(crate) mime: Option<String>,
+    /// The Live Photo identifier (`videre_core::live_photo`); '' or NULL for none.
+    pub(crate) live_photo_id: Option<String>,
+    /// For a Live Photo's still, its clip's hash: filled after the query by
+    /// [`attach_live_clips`], never stored.
+    pub(crate) live_clip: Option<String>,
+}
+
+impl FileRow {
+    /// A Live Photo's clip: a video that carries an identifier.
+    pub(crate) fn is_live_clip(&self) -> bool {
+        self.live_photo_id
+            .as_deref()
+            .is_some_and(|id| !id.is_empty())
+            && videre_core::mime_probe::effective_mime(self.mime.as_deref(), &self.ext)
+                .is_some_and(videre_core::mime_probe::is_video_mime)
+    }
+}
+
+/// Give each Live Photo still among `rows` its clip's hash.
+pub(crate) fn attach_live_clips<'a>(
+    conn: &Connection,
+    rows: impl IntoIterator<Item = &'a mut FileRow>,
+) -> rusqlite::Result<()> {
+    let stills: Vec<&mut FileRow> = rows
+        .into_iter()
+        .filter(|f| !f.is_live_clip() && f.live_photo_id.as_deref().is_some_and(|i| !i.is_empty()))
+        .collect();
+    if stills.is_empty() {
+        return Ok(());
+    }
+    let ids: std::collections::BTreeSet<String> = stills
+        .iter()
+        .filter_map(|f| f.live_photo_id.clone())
+        .collect();
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let clips = videre_core::live_photo::clips_for(conn, &refs)?;
+    for f in stills {
+        f.live_clip = f
+            .live_photo_id
+            .as_ref()
+            .and_then(|id| clips.get(id))
+            .cloned();
+    }
+    Ok(())
 }
 
 pub(crate) struct Stats {
@@ -431,7 +477,7 @@ pub(crate) fn query_files_page_within(
         "SELECT f.path, f.hash, f.size_bytes, COALESCE(f.ext,''), f.created_at, f.modified_at, \
                 f.exif_date, f.gps_lat, f.gps_lon, f.width, f.height, \
                 (SELECT COUNT(*) FROM file_hashes c WHERE c.hash = f.hash) AS copies, \
-                f.capture_date \
+                f.capture_date, f.mime, f.live_photo_id \
          FROM {from} AS f{join_marks}{where_sql} ORDER BY {} LIMIT ? OFFSET ?",
         sort.order_by()
     );
@@ -462,6 +508,9 @@ pub(crate) fn query_files_page_within(
                     width: r.get(9)?,
                     height: r.get(10)?,
                     capture_date: r.get("capture_date")?,
+                    mime: r.get("mime")?,
+                    live_photo_id: r.get("live_photo_id")?,
+                    live_clip: None,
                 },
                 r.get::<_, i64>(11)?,
             ))
@@ -470,6 +519,9 @@ pub(crate) fn query_files_page_within(
         // A row that fails to read must not vanish from the page: that is
         // the same silent empty page the warning above is about.
         .map_err(|e| anyhow::Error::new(e).context(format!("/api/files rows failed\n  {sql}")))?;
+    let mut rows = rows;
+    attach_live_clips(conn, rows.iter_mut().map(|(f, _)| f))
+        .map_err(|e| anyhow::Error::new(e).context("/api/files Live Photo pairing failed"))?;
 
     Ok((rows, total))
 }
@@ -513,11 +565,11 @@ pub(crate) fn query_files_by_hash(
         "SELECT path, hash, size_bytes, COALESCE(ext,''), created_at, modified_at, exif_date, \
                 gps_lat, gps_lon, width, height, \
                 (SELECT COUNT(*) FROM file_hashes c WHERE c.hash = f.hash) AS copies, \
-                capture_date \
+                capture_date, mime, live_photo_id \
          FROM file_hashes AS f WHERE f.hash IN ({placeholders}) ORDER BY f.path"
     );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt
+    let mut rows = stmt
         .query_map(rusqlite::params_from_iter(wanted.iter()), |r| {
             Ok((
                 FileRow {
@@ -533,12 +585,16 @@ pub(crate) fn query_files_by_hash(
                     width: r.get(9)?,
                     height: r.get(10)?,
                     capture_date: r.get("capture_date")?,
+                    mime: r.get("mime")?,
+                    live_photo_id: r.get("live_photo_id")?,
+                    live_clip: None,
                 },
                 r.get::<_, i64>(11)?,
             ))
         })?
         .filter_map(|r| r.ok())
         .collect::<Vec<_>>();
+    attach_live_clips(conn, rows.iter_mut().map(|(f, _)| f))?;
     let n = rows.len() as i64;
     Ok((rows, n))
 }
@@ -572,7 +628,7 @@ pub(crate) fn query_event_files(
             "SELECT path, hash, size_bytes, COALESCE(ext,''), created_at, modified_at, exif_date, \
                     gps_lat, gps_lon, width, height, \
                     (SELECT COUNT(*) FROM file_hashes c WHERE c.hash = f.hash) AS copies, \
-                    capture_date \
+                    capture_date, mime, live_photo_id \
              FROM file_hashes AS f WHERE f.hash IN ({placeholders})"
         );
         let mut stmt = conn.prepare(&sql)?;
@@ -592,6 +648,9 @@ pub(crate) fn query_event_files(
                         width: r.get(9)?,
                         height: r.get(10)?,
                         capture_date: r.get("capture_date")?,
+                        mime: r.get("mime")?,
+                        live_photo_id: r.get("live_photo_id")?,
+                        live_clip: None,
                     },
                     r.get::<_, i64>(11)?,
                 ))
@@ -608,6 +667,7 @@ pub(crate) fn query_event_files(
             rows.push(entry);
         }
     }
+    attach_live_clips(conn, rows.iter_mut().map(|(f, _)| f))?;
     let n = rows.len() as i64;
     Ok((rows, n))
 }
@@ -916,6 +976,7 @@ pub(crate) fn file_to_json_with_faces(
         "{{\"hash\":{hash},\"path\":{path},\"ext\":{ext},\"size\":{size},\
          \"cr\":{cr},\"mo\":{mo},\"ex\":{ex},\"ca\":{ca},\
          \"lat\":{lat},\"lon\":{lon},\"w\":{w},\"h\":{h},\
+         \"live\":{live},\"live_clip\":{live_clip},\
          \"tb\":{tb},\"fb\":{fb},\"meta\":{{\"faces\":[{faces}],\"location\":{loc}}}}}",
         hash = json_str(&f.hash),
         path = json_str(&f.path),
@@ -928,6 +989,12 @@ pub(crate) fn file_to_json_with_faces(
         lon = lon,
         w = w,
         h = h,
+        live = f.is_live_clip(),
+        live_clip = f
+            .live_clip
+            .as_deref()
+            .map(json_str)
+            .unwrap_or_else(|| "null".to_string()),
         tb = tb,
         fb = fb,
         faces = faces_json.join(","),
@@ -1041,7 +1108,7 @@ pub(crate) fn group_rows(
 ) -> Vec<(videre::duplicates::Kind, Vec<FileRow>)> {
     let Ok(mut stmt) = conn.prepare(
         "SELECT path, hash, size_bytes, COALESCE(ext,''), created_at, modified_at, exif_date, \
-                gps_lat, gps_lon, width, height, capture_date \
+                gps_lat, gps_lon, width, height, capture_date, mime, live_photo_id \
          FROM file_hashes WHERE path = ?1",
     ) else {
         return Vec::new();
@@ -1061,6 +1128,9 @@ pub(crate) fn group_rows(
                 width: r.get(9)?,
                 height: r.get(10)?,
                 capture_date: r.get("capture_date")?,
+                mime: r.get("mime")?,
+                live_photo_id: r.get("live_photo_id")?,
+                live_clip: None,
             })
         })
         .ok()
@@ -1068,7 +1138,10 @@ pub(crate) fn group_rows(
     groups
         .iter()
         .filter_map(|g| {
-            let rows: Vec<FileRow> = g.files.iter().filter_map(|f| row(&f.path)).collect();
+            let mut rows: Vec<FileRow> = g.files.iter().filter_map(|f| row(&f.path)).collect();
+            if let Err(e) = attach_live_clips(conn, rows.iter_mut()) {
+                tracing::warn!("Live Photo pairing failed: {e}");
+            }
             (rows.len() > 1).then_some((g.kind, rows))
         })
         .collect()
@@ -1094,30 +1167,36 @@ pub(crate) fn query_all_files(conn: &Connection) -> Vec<FileRow> {
     let mut stmt = conn
         .prepare(
             "SELECT path, hash, size_bytes, COALESCE(ext,''), created_at, modified_at, exif_date, \
-                    gps_lat, gps_lon, width, height, capture_date \
+                    gps_lat, gps_lon, width, height, capture_date, mime, live_photo_id \
              FROM file_hashes ORDER BY path",
         )
         .expect("failed to prepare query");
-    stmt.query_map([], |r| {
-        Ok(FileRow {
-            path: r.get(0)?,
-            hash: r.get(1)?,
-            size_bytes: r.get(2)?,
-            ext: r.get(3)?,
-            created_at: r.get(4)?,
-            modified_at: r.get(5)?,
-            exif_date: r.get(6)?,
-            gps_lat: r.get(7)?,
-            gps_lon: r.get(8)?,
-            width: r.get(9)?,
-            height: r.get(10)?,
-            capture_date: r.get("capture_date")?,
+    let mut files: Vec<FileRow> = stmt
+        .query_map([], |r| {
+            Ok(FileRow {
+                path: r.get(0)?,
+                hash: r.get(1)?,
+                size_bytes: r.get(2)?,
+                ext: r.get(3)?,
+                created_at: r.get(4)?,
+                modified_at: r.get(5)?,
+                exif_date: r.get(6)?,
+                gps_lat: r.get(7)?,
+                gps_lon: r.get(8)?,
+                width: r.get(9)?,
+                height: r.get(10)?,
+                capture_date: r.get("capture_date")?,
+                mime: r.get("mime")?,
+                live_photo_id: r.get("live_photo_id")?,
+                live_clip: None,
+            })
         })
-    })
-    .expect("failed to execute query")
-    .filter_map(|r| r.ok())
-    .filter(|f| std::path::Path::new(&f.path).exists())
-    .collect()
+        .expect("failed to execute query")
+        .filter_map(|r| r.ok())
+        .filter(|f| std::path::Path::new(&f.path).exists())
+        .collect();
+    attach_live_clips(conn, files.iter_mut()).expect("failed to pair Live Photos");
+    files
 }
 
 /// Per-hash KEEP-only file set: like query_all_files(), but for hashes with
@@ -1671,6 +1750,53 @@ fn build_data_block(
 mod tests {
     use super::*;
 
+    /// A still carries its clip's hash, a crop sharing the identifier plays
+    /// the same clip, and removing the clip ends the pairing by itself.
+    #[test]
+    fn a_still_carries_its_clip_and_loses_it_with_the_clip() {
+        let conn = Connection::open_in_memory().unwrap();
+        videre_core::library_db::ensure_scan_schema(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO file_hashes (path, hash, ext, mime, size_bytes, live_photo_id) VALUES
+               ('/k/IMG_4453.JPG', 'aa01', 'jpg', 'image/jpeg', 1, 'CE2F'),
+               ('/k/IMG_4463.JPG', 'aa02', 'jpg', 'image/jpeg', 1, 'CE2F'),
+               ('/k/IMG_4453.MP4', 'bb01', 'mp4', 'video/mp4', 1, 'CE2F'),
+               ('/k/kopya/IMG_4453.MP4', 'bb01', 'mp4', 'video/mp4', 1, 'CE2F'),
+               ('/k/yalnız.JPG', 'aa03', 'jpg', 'image/jpeg', 1, 'D00D'),
+               ('/k/kısa.mp4', 'bb02', 'mp4', 'video/mp4', 1, '');",
+        )
+        .unwrap();
+        let (rows, _) = query_files_by_hash(&conn, "aa01,aa02,aa03,bb01,bb02").unwrap();
+        let at = |p: &str| {
+            rows.iter()
+                .map(|(f, _)| f)
+                .find(|f| f.path == p)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(at("/k/IMG_4453.JPG").live_clip.as_deref(), Some("bb01"));
+        assert_eq!(at("/k/IMG_4463.JPG").live_clip.as_deref(), Some("bb01"));
+        assert_eq!(at("/k/yalnız.JPG").live_clip, None);
+        assert!(at("/k/IMG_4453.MP4").is_live_clip());
+        assert!(!at("/k/kısa.mp4").is_live_clip());
+        assert!(!at("/k/IMG_4453.JPG").is_live_clip());
+        let json = file_to_json_with_faces(&at("/k/IMG_4453.JPG"), false, false, &[], FaceForm::Id);
+        assert!(
+            json.contains("\"live\":false,\"live_clip\":\"bb01\""),
+            "{json}"
+        );
+        let json = file_to_json_with_faces(&at("/k/IMG_4453.MP4"), false, false, &[], FaceForm::Id);
+        assert!(json.contains("\"live\":true,\"live_clip\":null"), "{json}");
+
+        conn.execute("DELETE FROM file_hashes WHERE hash = 'bb01'", [])
+            .unwrap();
+        let (rows, _) = query_files_by_hash(&conn, "aa01").unwrap();
+        assert_eq!(
+            rows[0].0.live_clip, None,
+            "removing the clip ends the pairing"
+        );
+    }
+
     fn geo_connection(rows: &str) -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
@@ -1685,7 +1811,9 @@ mod tests {
                 gps_lat REAL,
                 gps_lon REAL,
                 width INTEGER,
-                height INTEGER
+                height INTEGER,
+                mime TEXT,
+                live_photo_id TEXT
             );",
         )
         .unwrap();
@@ -1862,7 +1990,8 @@ mod tests {
                 gps_lon REAL,
                 width INTEGER,
                 height INTEGER,
-                mime TEXT
+                mime TEXT,
+                live_photo_id TEXT
             );
             CREATE TABLE marks (
                 hash TEXT PRIMARY KEY,
