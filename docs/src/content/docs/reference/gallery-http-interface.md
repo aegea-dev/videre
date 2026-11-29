@@ -240,8 +240,7 @@ curl "http://127.0.0.1:7878/api/files?view=all&lat=52.52&lon=13.405&radius=25"
 `live` is `true` for an iPhone Live Photo's clip. `live_clip` is, for a Live
 Photo's still, the hash of its clip in the library (play it from
 `/api/files/<hash>/raw`), worked out on each request and `null` when there is
-none. `GET /api/events/{key}/files` and `GET /api/search` return the same file
-objects.
+none. `GET /api/events/{key}/files` returns the same file objects.
 
 ### `PATCH /api/files/{hash}`
 
