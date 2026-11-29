@@ -529,6 +529,7 @@ function openLb(url,type,metaJson){
   lbCurrent = { hash: meta&&meta.hash, url: url };
   var sim=document.getElementById('lb-similar');
   if(sim)sim.hidden=!(lbCurrent.hash&&similarAvailable());
+  setupSaveShare(meta);
   // A fresh image starts fit-to-screen at the preview resolution; the full-res
   // original is loaded lazily on the first zoom.
   lbz={scale:1,x:0,y:0,full:false};
@@ -560,6 +561,48 @@ function openLb(url,type,metaJson){
     vid.style.display='none';img.style.display='block';img.src=url;
   }
   document.getElementById('lb').classList.add('on');
+}
+// ---- Save and Share ---------------------------------------------------------
+// Both hand over the file as stored (`raw?original=1`): a HEIC stays a HEIC.
+// Save is a same-origin download under the file's own name. Share opens the
+// system share sheet with the file, where the browser can share files (not
+// Firefox); the file is loaded into the page first, so one larger than
+// SHARE_MAX_BYTES is not offered. A static export has no server: neither shows.
+var SHARE_MAX_BYTES=200*1024*1024;
+var SHARE_TYPES={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',
+  heic:'image/heic',tif:'image/tiff',tiff:'image/tiff',mov:'video/quicktime',mp4:'video/mp4'};
+var lbShareFile=null;
+function originalUrl(hash){ return '/api/files/'+encodeURIComponent(hash)+'/raw?original=1'; }
+function canShareFiles(name,type){
+  if(!navigator.canShare||!navigator.share)return false;
+  try{ return navigator.canShare({files:[new File([''],name,{type:type})]}); }catch(_){ return false; }
+}
+function setupSaveShare(meta){
+  var save=document.getElementById('lb-save'),share=document.getElementById('lb-share');
+  if(!save||!share)return;
+  var live=typeof LIVE_SERVER!=='undefined'&&LIVE_SERVER&&meta&&meta.hash;
+  var name=(meta&&meta.name)||'';
+  var type=SHARE_TYPES[((meta&&meta.ext)||'').toLowerCase()]||'application/octet-stream';
+  save.hidden=!live;
+  if(live){ save.href=originalUrl(meta.hash); save.setAttribute('download',name); }
+  lbShareFile=live?{hash:meta.hash,name:name,type:type}:null;
+  share.disabled=false;
+  share.hidden=!(live&&(meta.size==null||meta.size<=SHARE_MAX_BYTES)&&canShareFiles(name,type));
+}
+function lbShare(){
+  var f=lbShareFile,btn=document.getElementById('lb-share');
+  if(!f)return;
+  btn.disabled=true;
+  fetch(originalUrl(f.hash))
+    .then(function(r){ if(!r.ok)throw new Error('HTTP '+r.status); return r.blob(); })
+    .then(function(blob){
+      var file=new File([blob],f.name,{type:blob.type||f.type});
+      if(!navigator.canShare({files:[file]}))throw new Error('this file cannot be shared');
+      return navigator.share({files:[file],title:f.name});
+    })
+    // A cancelled share sheet rejects too; nothing to report.
+    .catch(function(){})
+    .then(function(){ btn.disabled=false; });
 }
 function closeLb(){
   var vid=document.getElementById('lb-vid');

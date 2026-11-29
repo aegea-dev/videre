@@ -5366,6 +5366,9 @@ struct RawFileQuery {
     /// to transfer a huge image for a small `<img>`. Ignored for formats served
     /// as raw bytes.
     size: Option<u32>,
+    /// `original=1`: the file exactly as stored, for the lightbox's Save and
+    /// Share. Never converted (a HEIC stays a HEIC) and never resized.
+    original: Option<u8>,
 }
 
 /// Streams a file already recorded in `file_hashes.path` over HTTP, added
@@ -5406,11 +5409,12 @@ async fn handle_raw_file(
         .unwrap_or("")
         .to_lowercase();
 
-    // Browsers fetch video metadata with byte ranges. Serving those requests
+    // The original (Save and Share) and a full video both stream the file as
+    // stored. Browsers fetch video metadata with byte ranges. Serving those requests
     // through a streaming file service is essential: returning a full MP4 for
     // every `<video preload="metadata">` ties up Firefox's per-origin HTTP/1.1
     // connections and prevents the image thumbnails behind them from loading.
-    if q.size.is_none() && matches!(ext.as_str(), "mov" | "mp4") {
+    if q.original == Some(1) || (q.size.is_none() && matches!(ext.as_str(), "mov" | "mp4")) {
         let response = tower_http::services::ServeFile::new(path)
             .try_call(request)
             .await
@@ -6234,6 +6238,51 @@ mod thumbnail_tests {
             to_bytes(response.into_body(), usize::MAX).await.unwrap(),
             b"0123456789"[..]
         );
+    }
+
+    /// Save and Share in the lightbox hand over the file as stored: a HEIC
+    /// is not converted to JPEG, whatever its bytes, and only a recorded hash
+    /// is served.
+    #[tokio::test]
+    async fn original_serves_the_stored_bytes_without_converting() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("çiçek.heic");
+        std::fs::write(&file, b"saklanan baytlar").unwrap();
+        let state = raw_file_test_state(dir.path(), &dir.path().join("cache"), &file);
+        let app = Router::new()
+            .route("/api/files/{hash}/raw", get(handle_raw_file))
+            .with_state(state);
+
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/files/video-hash/raw?original=1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_ne!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "image/jpeg"
+        );
+        assert_eq!(
+            to_bytes(response.into_body(), usize::MAX).await.unwrap(),
+            b"saklanan baytlar"[..]
+        );
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/files/no-such-hash/raw?original=1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

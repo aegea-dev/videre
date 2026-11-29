@@ -72,13 +72,16 @@ Once the lightbox is open, move through the items without closing it: the
 on-screen arrows at the left and right edges, or the **Left** and **Right**
 arrow keys, step to the previous and next item. Stepping past the last loaded
 item pulls in the next page automatically and keeps going, so **Show more** is
-not needed to browse to the end. At the item's top-right corner sit up to four
+not needed to browse to the end. At the item's top-right corner sit its
 buttons: **Similar** (once `videre embed` has run) closes the lightbox and
 opens the photos that look most like this one, as a card's **Similar** button
 does;
 **Rotate** (photos only) turns the image 90 degrees by editing its
 orientation in place, never re-encoding the pixels, and turns the photo's face
-boxes with it so face crops stay on their faces; **Fullscreen** blows the whole lightbox up to
+boxes with it so face crops stay on their faces; **Save** downloads the
+original file under its own name, a HEIC as a HEIC; **Share** opens your
+system's share sheet with the original file, where your browser can share
+files (not Firefox) and the file is at most 200 MB; **Fullscreen** blows the whole lightbox up to
 the screen, arrows and info panel included (the same button, or **Escape**,
 steps back); and **Close** (the &#215; at its right) dismisses it. The close
 button, **Escape**, or a click outside the item all close the lightbox.
