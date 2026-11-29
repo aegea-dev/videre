@@ -2269,13 +2269,22 @@ function selectionDelete(){
       selectionPost('/api/files/delete',{hashes:hashes,dry_run:false}).then(function(r){
         var gone={};
         (r.trashed||[]).forEach(function(h){ gone[h]=true; });
+        // What stays loses a pairing with what went: a still whose clip
+        // was trashed is no longer a Live Photo.
+        function remaining(files){
+          return files.filter(function(f){
+            if(gone[f.hash])return false;
+            if(f.live_clip&&gone[f.live_clip])f.live_clip=null;
+            return true;
+          });
+        }
         var before=galleryFiles.length;
-        galleryFiles=galleryFiles.filter(function(f){ return !gone[f.hash]; });
+        galleryFiles=remaining(galleryFiles);
         // The next Show more pages from the server's shorter list.
         gShown=Math.max(0,gShown-(before-galleryFiles.length));
         if(typeof dateFiles!=='undefined'&&dateFiles){
           var dateBefore=dateFiles.length;
-          dateFiles=dateFiles.filter(function(f){ return !gone[f.hash]; });
+          dateFiles=remaining(dateFiles);
           // Likewise the date's next page comes from its shorter list.
           dateTotal-=dateBefore-dateFiles.length;
           updateDateMore();

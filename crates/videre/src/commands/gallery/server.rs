@@ -1717,6 +1717,88 @@ mod events_tests {
         (status, serde_json::from_slice(&body).unwrap_or_default())
     }
 
+    /// A Live Photo's still and clip, as rows: the still at `still_date`,
+    /// the clip at `clip_date`. Returns their hashes.
+    fn insert_live_pair(conn: &Connection, still_date: &str, clip_date: &str) -> (String, String) {
+        let (still, clip) = (format!("{:064x}", 901), format!("{:064x}", 902));
+        conn.execute(
+            "INSERT INTO file_hashes (path,hash,size_bytes,ext,mime,exif_date,live_photo_id)
+             VALUES ('/p/Işıl.jpg',?1,100,'jpg','image/jpeg',?2,'CE2F'),
+                    ('/p/Işıl.mov',?3,100,'mov','video/quicktime',?4,'CE2F')",
+            rusqlite::params![still, still_date, clip, clip_date],
+        )
+        .unwrap();
+        (still, clip)
+    }
+
+    #[tokio::test]
+    async fn date_covers_carry_the_live_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = gallery_state(dir.path());
+        let (still, _clip) = {
+            let conn = state.conn.lock().unwrap();
+            videre_core::library_db::ensure_scan_schema(&conn).unwrap();
+            insert_live_pair(&conn, "2021-05-01T10:00:00", "2022-06-01T10:00:00")
+        };
+        let app = Router::new()
+            .route("/api/dates", get(handle_dates))
+            .with_state(state);
+        let (status, v) = get_json(&app, "/api/dates").await;
+        assert_eq!(status, StatusCode::OK);
+        let bucket = |k: &str| {
+            v["buckets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|b| b["key"] == k)
+                .unwrap()
+                .clone()
+        };
+        let clip_year = bucket("2022");
+        for cover in [&clip_year["sample"], &clip_year["samples"][0]] {
+            assert_eq!(cover["live"], true, "{v}");
+            assert!(cover["live_clip"].is_null(), "{v}");
+        }
+        let still_year = bucket("2021");
+        for cover in [&still_year["sample"], &still_year["samples"][0]] {
+            assert_eq!(cover["live"], false, "{v}");
+            assert_eq!(cover["live_clip"], format!("{:064x}", 902), "{v}");
+        }
+        assert_eq!(still_year["sample"]["hash"], still);
+    }
+
+    #[tokio::test]
+    async fn an_event_cover_carries_the_live_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = gallery_state(dir.path());
+        {
+            let conn = state.conn.lock().unwrap();
+            videre_core::face_db::create_faces_table(&conn).unwrap();
+            seed_events(&conn);
+            // The trip's cover becomes a Live Photo's still; its clip is undated.
+            conn.execute(
+                "UPDATE file_hashes SET live_photo_id='CE2F' WHERE hash=?1",
+                [format!("{:064x}", 101)],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO file_hashes (path,hash,size_bytes,ext,mime,live_photo_id)
+                 VALUES ('/p/Gökçe.mov',?1,100,'mov','video/quicktime','CE2F')",
+                [format!("{:064x}", 902)],
+            )
+            .unwrap();
+        }
+        let app = Router::new()
+            .route("/api/events", get(handle_events_api))
+            .with_state(state);
+        let (status, v) = get_json(&app, "/api/events").await;
+        assert_eq!(status, StatusCode::OK);
+        let sample = &v["events"][0]["sample"];
+        assert_eq!(sample["hash"], format!("{:064x}", 101), "{v}");
+        assert_eq!(sample["live"], false, "{v}");
+        assert_eq!(sample["live_clip"], format!("{:064x}", 902), "{v}");
+    }
+
     #[tokio::test]
     async fn a_query_keeps_events_with_a_matching_member_and_narrows_their_members() {
         let dir = tempfile::tempdir().unwrap();
@@ -4543,15 +4625,37 @@ fn mosaic_rank(day: &str, hash: &str) -> [u8; 8] {
     out
 }
 
-fn sample_json(path: &str, hash: &str, ext: &str, w: Option<i32>, h: Option<i32>) -> String {
+/// A cover tile's JSON (a date card's or an event's): what `buildPreview`
+/// draws, with the Live fields every other tile carries.
+fn sample_json(f: &FileRow) -> String {
     format!(
-        "{{\"path\":{},\"hash\":{},\"ext\":{},\"w\":{},\"h\":{}}}",
-        json_str(path),
-        json_str(hash),
-        json_str(ext),
-        w.map(|v| v.to_string()).unwrap_or("null".into()),
-        h.map(|v| v.to_string()).unwrap_or("null".into()),
+        "{{\"path\":{},\"hash\":{},\"ext\":{},\"w\":{},\"h\":{},\"live\":{},\"live_clip\":{}}}",
+        json_str(&f.path),
+        json_str(&f.hash),
+        json_str(&f.ext),
+        f.width.map(|v| v.to_string()).unwrap_or("null".into()),
+        f.height.map(|v| v.to_string()).unwrap_or("null".into()),
+        f.is_live_clip(),
+        f.live_clip
+            .as_deref()
+            .map(json_str)
+            .unwrap_or("null".into()),
     )
+}
+
+/// A cover row from the columns every cover query selects, in this order:
+/// path, hash, ext, width, height, mime, live_photo_id, from `at`.
+fn cover_row(r: &rusqlite::Row, at: usize) -> rusqlite::Result<FileRow> {
+    Ok(FileRow {
+        path: r.get(at)?,
+        hash: r.get(at + 1)?,
+        ext: r.get(at + 2)?,
+        width: r.get(at + 3)?,
+        height: r.get(at + 4)?,
+        mime: r.get(at + 5)?,
+        live_photo_id: r.get(at + 6)?,
+        ..FileRow::default()
+    })
 }
 
 async fn handle_dates(
@@ -4594,7 +4698,7 @@ async fn handle_dates(
     }
     let sql = format!(
         "SELECT substr({effective}, 1, {len}) AS k, COUNT(*) AS n, \
-                path, hash, COALESCE(ext,''), width, height, MIN(path) \
+                path, hash, COALESCE(ext,''), width, height, mime, live_photo_id, MIN(path) \
          FROM {keep} AS f WHERE {filter} GROUP BY k ORDER BY k DESC"
     );
 
@@ -4603,16 +4707,12 @@ async fn handle_dates(
         .map_err(|e| internal(anyhow::anyhow!("/api/dates query failed: {e}\n  {sql}")))?;
     // SQLite picks the bare columns from the row matching MIN(path), which is
     // what makes the representative deterministic rather than arbitrary.
-    let rows = stmt
+    let mut rows = stmt
         .query_map(rusqlite::params_from_iter(params.iter()), |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, Option<i32>>(5)?,
-                r.get::<_, Option<i32>>(6)?,
+                cover_row(r, 2)?,
             ))
         })
         .map_err(internal)?
@@ -4631,36 +4731,24 @@ async fn handle_dates(
         7 => MONTH_MOSAIC,
         _ => DAY_MOSAIC,
     };
-    let mut mosaics: std::collections::HashMap<String, Vec<String>> = Default::default();
+    let mut mosaics: std::collections::HashMap<String, Vec<FileRow>> = Default::default();
     {
         let sql = format!(
             "SELECT substr({effective}, 1, {len}), path, hash, COALESCE(ext,''), width, height, \
-                    COALESCE(f.mime LIKE 'video/%', 0) \
+                    mime, live_photo_id, COALESCE(f.mime LIKE 'video/%', 0) \
              FROM {keep} AS f WHERE {filter}"
         );
         let mut stmt = conn
             .prepare(&sql)
             .map_err(|e| internal(anyhow::anyhow!("/api/dates mosaic failed: {e}\n  {sql}")))?;
-        type Candidate = (
-            String,
-            String,
-            String,
-            String,
-            Option<i32>,
-            Option<i32>,
-            bool,
-        );
+        type Candidate = (String, FileRow, bool);
         let mut by_key: std::collections::HashMap<String, Vec<Candidate>> = Default::default();
         for row in stmt
             .query_map(rusqlite::params_from_iter(params.iter()), |r| {
                 Ok((
                     r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, Option<i32>>(4)?,
-                    r.get::<_, Option<i32>>(5)?,
-                    r.get::<_, bool>(6)?,
+                    cover_row(r, 1)?,
+                    r.get::<_, bool>(8)?,
                 ))
             })
             .map_err(internal)?
@@ -4670,32 +4758,34 @@ async fn handle_dates(
         }
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         for (key, mut files) in by_key {
-            files.sort_by_cached_key(|f| (f.6, mosaic_rank(&today, &f.2)));
-            mosaics.insert(
-                key,
-                files
-                    .iter()
-                    .take(mosaic)
-                    .map(|f| sample_json(&f.1, &f.2, &f.3, f.4, f.5))
-                    .collect(),
-            );
+            files.sort_by_cached_key(|f| (f.2, mosaic_rank(&today, &f.1.hash)));
+            mosaics.insert(key, files.into_iter().take(mosaic).map(|f| f.1).collect());
         }
     }
+    pair_live_clips(
+        &conn,
+        rows.iter_mut()
+            .map(|r| &mut r.2)
+            .chain(mosaics.values_mut().flatten()),
+    );
     drop(conn);
 
     let mut out = String::from("{\"buckets\":[");
-    for (i, (key, n, path, hash, ext, w, h)) in rows.iter().enumerate() {
+    for (i, (key, n, sample)) in rows.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
         out.push_str(&format!(
             "{{\"key\":{},\"count\":{n},\"sample\":{}",
             json_str(key),
-            sample_json(path, hash, ext, *w, *h),
+            sample_json(sample),
         ));
         {
-            let samples = mosaics.get(key).map(|v| v.join(",")).unwrap_or_default();
-            out.push_str(&format!(",\"samples\":[{samples}]"));
+            let samples: Vec<String> = mosaics
+                .get(key)
+                .map(|v| v.iter().map(sample_json).collect())
+                .unwrap_or_default();
+            out.push_str(&format!(",\"samples\":[{}]", samples.join(",")));
         }
         out.push('}');
     }
@@ -4856,8 +4946,9 @@ async fn handle_events_api(
             } else {
                 event_sample(&conn, first, &event.sample).map_err(internal)?
             };
-            shown.push((event.clone(), matching.len(), sample));
+            shown.push((event.clone(), matching.len(), event_cover(&conn, &sample)));
         }
+        pair_live_clips(&conn, shown.iter_mut().map(|s| &mut s.2));
         let empty_reason = match detection.empty_reason {
             Some(reason) => Some(reason.as_str()),
             None if shown.is_empty() => Some("no_matching_events"),
@@ -4879,7 +4970,7 @@ async fn handle_events_api(
         let (place, title) = trip_place_and_title(cache, event);
         out.push_str(&format!(
             "{{\"key\":{},\"kind\":\"trip\",\"title\":{},\"start\":{},\"end\":{},\"count\":{},\"place\":{},\
-              \"sample\":{{\"path\":{},\"hash\":{},\"ext\":{},\"w\":{},\"h\":{}}}}}",
+              \"sample\":{}}}",
             json_str(&key),
             json_str(&title),
             json_str(&event.start.format("%Y-%m-%d %H:%M:%S").to_string()),
@@ -4889,17 +4980,7 @@ async fn handle_events_api(
                 .as_deref()
                 .map(json_str)
                 .unwrap_or_else(|| "null".to_string()),
-            json_str(&sample.path),
-            json_str(&sample.hash),
-            json_str(&sample.ext),
-            sample
-                .width
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "null".to_string()),
-            sample
-                .height
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "null".to_string()),
+            sample_json(sample),
         ));
     }
     out.push_str("],\"empty_reason\":");
@@ -4915,6 +4996,29 @@ async fn handle_events_api(
     }
     out.push('}');
     Ok(json_response(out))
+}
+
+/// An event's sample as a cover row: the trip rows carry no type or Live
+/// Photo identifier, so they are read by path. A row that cannot be read
+/// keeps the cover, without them.
+fn event_cover(conn: &Connection, sample: &super::events::TripRow) -> FileRow {
+    let extra = conn
+        .query_row(
+            "SELECT mime, live_photo_id FROM file_hashes WHERE path = ?1",
+            [&sample.path],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap_or_default();
+    FileRow {
+        path: sample.path.clone(),
+        hash: sample.hash.clone(),
+        ext: sample.ext.clone(),
+        width: sample.width,
+        height: sample.height,
+        mime: extra.0,
+        live_photo_id: extra.1,
+        ..FileRow::default()
+    }
 }
 
 /// A matching member to stand for an event, when its own sample does not

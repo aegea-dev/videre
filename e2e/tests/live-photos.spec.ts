@@ -124,3 +124,37 @@ test("is: values picked from two Filter panel columns combine with AND", async (
   expect(q).toContain("is:liked");
   expect(q).not.toContain(" OR ");
 });
+
+test("trashing a Live Photo's clip takes the LIVE badge off its still", async ({ page, liveGallery }) => {
+  await page.goto(liveGallery.baseURL);
+  const items = page.locator("#gallery [data-lb-meta]");
+  await expect(items).toHaveCount(4);
+  const clip = await clipHashOf(page, "IMG_4453.JPG");
+  // The library is shared with the other tests, so nothing is really moved:
+  // the server answers as if the clip went to the Trash.
+  await page.route("**/api/files/delete", (route) => {
+    const dry = JSON.parse(route.request().postData()!).dry_run;
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(
+        dry ? { items: 1, files: 1, photos: 0, videos: 1, extra_copies: 0 } : { trashed: [clip], failed: [] }
+      )
+    });
+  });
+  await page.locator(".gallery-toolbar .select-toggle").first().click();
+  const index = await items.evaluateAll(
+    (els) => els.findIndex((e) => JSON.parse(e.getAttribute("data-lb-meta")!).name === "IMG_4453.MP4")
+  );
+  await items.nth(index).click();
+  await page.locator('#file-sel-bar [data-sel-act="delete"]').click();
+  await page.locator("dialog.sel-confirm [data-yes]").click();
+  await expect(items).toHaveCount(3);
+  expect(await clipHashOf(page, "IMG_4453.JPG")).toBeNull();
+  await page.locator(".gallery-toolbar .select-toggle").first().click();
+  const still = await items.evaluateAll(
+    (els) => els.findIndex((e) => JSON.parse(e.getAttribute("data-lb-meta")!).name === "IMG_4453.JPG")
+  );
+  await items.nth(still).click();
+  await expect(page.locator("#lb")).toHaveClass(/on/);
+  await expect(page.locator("#lb-live")).toBeHidden();
+});
