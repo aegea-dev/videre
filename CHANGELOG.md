@@ -16,6 +16,50 @@ version number and are released together.
 ## [Unreleased]
 
 
+## [0.66.0] - 2026-11-29
+
+### Added
+
+- **iPhone Live Photos are recognised.** A Live Photo is a still and a short
+  clip that share an identifier Apple writes into both; videre now reads it
+  from the clip's own metadata and the still's, so a clip is told apart from
+  a video someone filmed by what the files say, not by their names or
+  length. It holds for Apple Photos originals and Google Takeout exports
+  alike. See [query syntax](https://docs.videre.sh/reference/query-syntax/).
+- **`is:live` finds Live Photo clips**, and `-is:live` hides them; a still
+  is never matched. It works in `search`, every command's `--query`, the MCP
+  `search` tool, and the gallery's Filter panel, under Type.
+- **The gallery marks Live Photo clips.** A clip's tile gets its own ring
+  badge instead of the play badge, and its lightbox says it is a Live Photo
+  clip. A still whose clip is in the library shows a **LIVE** badge in the
+  lightbox: hover it to play the motion without sound, or click it to play
+  once with sound. A clip the browser cannot play crosses the badge out and
+  the still stays. See
+  [browsing](https://docs.videre.sh/guides/browsing/).
+
+### Changed
+
+- **`is:` values chosen in the Filter panel combine with AND.** Picking
+  "liked" and "creation" used to find either; it now finds files that are
+  both, the same as values from different columns. The chip's own toggle
+  still switches it to OR.
+
+### Upgrading
+
+- **The library schema is now 8.** The first time this version opens a
+  library it adds one column in place, which needs every other videre
+  command in that library stopped (the gallery and its watch included); then
+  run `videre scan` once, which reads the Live Photo identifier of existing
+  photos and videos from their headers without rehashing. Earlier versions
+  cannot open a library after the upgrade. See
+  [the database](https://docs.videre.sh/reference/database/).
+- **For crates depending on `videre-core`:** new `live_photo` module;
+  `video_meta::VideoMeta` gains `content_id` and `selection::RowSelection`
+  gains `live`, so struct literals of either need the new field.
+- **For crates depending on `videre`:** `types::FileRecord` gains
+  `live_photo_id`; `hasher` gains `may_carry_live_photo_id` and
+  `live_photo_id_of`, and `sqlite_output` gains `identify_live_photos`.
+
 ## [0.65.1] - 2026-11-28
 
 ### Fixed
@@ -3601,7 +3645,8 @@ takes the model id explicitly instead of reading it from the environment.
   skip it rather than failing.
 - First release published to crates.io.
 
-[Unreleased]: https://github.com/aegea-dev/videre/compare/v0.65.1...HEAD
+[Unreleased]: https://github.com/aegea-dev/videre/compare/v0.66.0...HEAD
+[0.66.0]: https://github.com/aegea-dev/videre/compare/v0.65.1...v0.66.0
 [0.65.1]: https://github.com/aegea-dev/videre/compare/v0.65.0...v0.65.1
 [0.65.0]: https://github.com/aegea-dev/videre/compare/v0.64.4...v0.65.0
 [0.64.4]: https://github.com/aegea-dev/videre/compare/v0.64.3...v0.64.4
