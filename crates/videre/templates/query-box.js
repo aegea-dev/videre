@@ -419,8 +419,8 @@
     {title:'Date',date:true},
     {title:'Place',keys:['place']},
     {title:'Tags',keys:['tag']},
-    {title:'Rating and marks',keys:['rating','is','pick','label']},
-    {title:'Type',keys:['type','ext']},
+    {title:'Rating and marks',keys:['rating','is','pick','label'],skip:{is:['live']}},
+    {title:'Type',keys:['type','ext','is'],only:{is:['live']}},
     {title:'Category',keys:['category']},
     {title:'Has',keys:['has','missing']}
   ].filter(function(col){
@@ -456,7 +456,14 @@
     fetch('/api/query/suggest?q='+encodeURIComponent(key+':')+'&limit=100')
       .then(function(r){return r.ok?r.json():{items:[]};})
       .then(function(d){
-        (d.items||[]).filter(function(it){return it.kind==='value';}).forEach(function(it){
+        (d.items||[]).filter(function(it){
+          // A key may be split across columns: is:live sits with the types.
+          if(it.kind!=='value')return false;
+          var v=keyed(it.insert).value;
+          if(col.only&&col.only[key]&&col.only[key].indexOf(v)<0)return false;
+          if(col.skip&&col.skip[key]&&col.skip[key].indexOf(v)>=0)return false;
+          return true;
+        }).forEach(function(it){
           var v=keyed(it.insert).value;
           var b=el('button','qopt-val');
           b.type='button';

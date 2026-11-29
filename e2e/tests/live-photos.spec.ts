@@ -96,3 +96,15 @@ test("a still with no clip, and a clip, show no LIVE badge", async ({ page, live
   await openNamed(page, "IMG_4453.MP4");
   await expect(page.locator("#lb-live")).toBeHidden();
 });
+
+test("the Filter panel offers Live Photo clips under Type", async ({ page, liveGallery }) => {
+  await page.goto(liveGallery.baseURL);
+  await page.locator("#qbox-caret").click();
+  const column = (title: string) =>
+    page.locator("#qbox-options .qopt-col", { has: page.locator("h3", { hasText: title }) });
+  await expect(column("Type").locator(".qopt-group[data-key=is] .qopt-val")).toHaveText(["live"]);
+  await expect(column("Rating and marks").locator(".qopt-group[data-key=is] .qopt-val")).toHaveText([
+    "creation",
+    "liked"
+  ]);
+});
