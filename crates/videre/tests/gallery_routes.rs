@@ -126,7 +126,10 @@ impl Server {
         for _ in 0..5 {
             let port = free_port();
             let mut cmd = lib.cmd();
-            cmd.arg("gallery").arg("--port").arg(port.to_string());
+            cmd.arg("gallery")
+                .arg("--no-browse")
+                .arg("--port")
+                .arg(port.to_string());
             if let Some(hf) = hf_home {
                 cmd.env("HF_HOME", hf);
             }
@@ -973,7 +976,7 @@ fn the_api_the_labeling_ui_depends_on_answers_json() {
 
 /// :warning: `--port 0` must report the port it BOUND, not the one it was asked
 /// for. It used to print `http://127.0.0.1:0`, so a server started that way was
-/// unreachable short of `lsof`, and `--browse` opened the same dead address.
+/// unreachable short of `lsof`, and the browser opened the same dead address.
 ///
 /// This is also the mechanism that would let `Server::start` above drop its
 /// mutex: with a trustworthy announced port there is no free-port race to
@@ -987,7 +990,7 @@ fn the_no_embeddings_note_ends_with_the_pipeline_command() {
     lib.no_gallery_watch();
     let mut child = lib
         .cmd()
-        .args(["gallery", "--port", "0"])
+        .args(["gallery", "--no-browse", "--port", "0"])
         .stderr(Stdio::piped())
         .spawn()
         .expect("failed to spawn videre gallery --port 0");
@@ -1030,7 +1033,7 @@ fn port_zero_announces_the_port_it_actually_bound() {
 
     let mut child = lib
         .cmd()
-        .args(["gallery", "--port", "0"])
+        .args(["gallery", "--no-browse", "--port", "0"])
         .stderr(Stdio::piped())
         .spawn()
         .expect("failed to spawn videre gallery --port 0");
