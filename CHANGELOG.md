@@ -16,6 +16,55 @@ version number and are released together.
 ## [Unreleased]
 
 
+## [0.67.0] - 2026-11-29
+
+### Added
+
+- **Save and Share in the lightbox.** **Save** downloads the original file
+  under its own name, a HEIC as a HEIC; **Share** opens your system's share
+  sheet with the original, where your browser can share files (not Firefox)
+  and the file is at most 200 MB. See
+  [gallery](https://docs.videre.sh/commands/gallery/).
+- **A Similar page can be sorted and filtered.** It keeps the files scoring at
+  least the Similar floor, says how many there are, and names the floor in its
+  header, linking to **Settings > Config**. **Sort** orders that set, by
+  **Similarity** by default or by date, name, size, rating, liked or type, and
+  **Show more** continues it. See
+  [browsing](https://docs.videre.sh/guides/browsing/).
+
+### Changed
+
+- **`videre gallery` opens your browser.** It used to take `--browse`; now
+  opening is the default and `--no-browse` leaves it closed.
+- **Similar and `search --image` keep scores of at least 0.65 by default.**
+  Without a floor, every file in the library counted as similar, and a Similar
+  page ran on into unrelated photos. Measured on the default model, a photo
+  keeps a median of 72 of 997 photos above 0.65, and matches stop looking alike
+  just below it. `videre config set similar-min-score` changes it; `-1` keeps
+  every ranked result. See [search](https://docs.videre.sh/commands/search/).
+- **The lightbox buttons stand out on any photo.** They have an outline and a
+  shadow, sit closer together, and wrap instead of running off a narrow
+  window.
+
+### Fixed
+
+- **Sort on a Similar page no longer swaps the results for the whole
+  library.** Choosing a sort there loaded every file instead of reordering the
+  similar ones.
+
+### Upgrading
+
+- **`--browse` is gone.** A script that passes it now fails; drop the flag,
+  and add `--no-browse` where no browser should open.
+- **Image searches return fewer results by default.** To keep every ranked
+  result as before, run `videre config set similar-min-score -1`.
+- **For crates depending on `videre-core`:** `LibraryConfig::similar_min_score`
+  is an `f64` (was `Option<f64>`), with the new `SIMILAR_MIN_SCORE_DEFAULT`.
+- **For local tools calling the gallery:** `GET /api/search` reports the
+  whole set's `total` and its `floor`, and takes `sort` and `dir`;
+  `GET /api/files/{hash}/raw` takes `original=1`. See the
+  [gallery HTTP interface](https://docs.videre.sh/reference/gallery-http-interface/).
+
 ## [0.66.0] - 2026-11-29
 
 ### Added
@@ -3645,7 +3694,8 @@ takes the model id explicitly instead of reading it from the environment.
   skip it rather than failing.
 - First release published to crates.io.
 
-[Unreleased]: https://github.com/aegea-dev/videre/compare/v0.66.0...HEAD
+[Unreleased]: https://github.com/aegea-dev/videre/compare/v0.67.0...HEAD
+[0.67.0]: https://github.com/aegea-dev/videre/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/aegea-dev/videre/compare/v0.65.1...v0.66.0
 [0.65.1]: https://github.com/aegea-dev/videre/compare/v0.65.0...v0.65.1
 [0.65.0]: https://github.com/aegea-dev/videre/compare/v0.64.4...v0.65.0
