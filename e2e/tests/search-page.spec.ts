@@ -47,7 +47,49 @@ test("a search page shows more of its ranking, a page at a time", async ({ page,
   await more.click();
   await expect(rankedNames(page)).toHaveText(["bahçe.jpg", "deniz.jpg"]);
   await expect(more).toBeHidden();
-  await expect(page.locator("#search-head .results-count")).toHaveText("2 results");
+  await expect(page.locator("#search-head .results-count")).toHaveText("2 similar");
+});
+
+// The toolbar's Sort orders the similar set itself: it never swaps the
+// ranking for the whole library.
+test("Sort on a Similar page orders the similar set, not the library", async ({ page, searchGallery }) => {
+  await preferListView(searchGallery);
+  const hash = await hashOf(page, searchGallery, "çiçek.jpg");
+  await page.goto(`${searchGallery.baseURL}/search?like=${hash}`);
+  await expect(rankedNames(page)).toHaveText(["bahçe.jpg", "deniz.jpg"]);
+
+  await page.locator(".sort-select").selectOption("name");
+  const desc = (await page.locator(".sort-dir-btn").getAttribute("aria-pressed")) === "true";
+  await expect(rankedNames(page)).toHaveText(desc ? ["deniz.jpg", "bahçe.jpg"] : ["bahçe.jpg", "deniz.jpg"]);
+  await page.locator(".sort-dir-btn").click();
+  await expect(rankedNames(page)).toHaveText(desc ? ["bahçe.jpg", "deniz.jpg"] : ["deniz.jpg", "bahçe.jpg"]);
+  await expect(page.locator("#search-head")).toContainText("Similar to çiçek.jpg");
+  await expect(page.locator("#gallery .card .score")).toHaveCount(2);
+});
+
+test("Similarity restores the ranking, and a sorted set still shows more", async ({ page, searchGallery }) => {
+  await preferListView(searchGallery);
+  const path = join(searchGallery.libraryRoot, ".videre", "gallery.json");
+  const stored = JSON.parse(await readFile(path, "utf8"));
+  stored.routes.search = { pageSize: 1 };
+  await writeFile(path, JSON.stringify(stored));
+  const hash = await hashOf(page, searchGallery, "çiçek.jpg");
+  await page.goto(`${searchGallery.baseURL}/search?like=${hash}`);
+  await expect(page.locator(".sort-select")).toHaveValue("similarity");
+  await page.locator(".sort-select").selectOption("name");
+  await expect(rankedNames(page)).toHaveCount(1);
+  await page.locator("#gallery-more").click();
+  await expect(rankedNames(page)).toHaveCount(2);
+  await page.locator(".sort-select").selectOption("similarity");
+  await expect(rankedNames(page)).toHaveText(["bahçe.jpg"]);
+});
+
+test("a Similar page names its floor", async ({ page, searchGallery }) => {
+  const hash = await hashOf(page, searchGallery, "çiçek.jpg");
+  await page.goto(`${searchGallery.baseURL}/search?like=${hash}`);
+  await expect(page.locator("#search-head")).toContainText("2 similar");
+  await expect(page.locator("#search-head .results-floor")).toHaveText("score ≥ 0.65");
+  await expect(page.locator("#search-head .results-floor")).toHaveAttribute("href", "/settings/config");
 });
 
 test("a search page ranks within its query's filters", async ({ page, searchGallery }) => {

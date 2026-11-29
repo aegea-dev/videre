@@ -177,7 +177,12 @@ the database, which an exported file does not have. Without embeddings,
 
 The **Similar** button on a card or in the lightbox ranks the whole library
 against that photo and opens the ranking as a page of its own, with a **Back**
-link to where you pressed it. A filter typed there narrows that ranking;
+link to where you pressed it. The page keeps the files scoring at least the
+Similar floor (0.65 by default), says how many there are, and names the floor
+in its header; the floor links to **Settings > Config**, where
+`similar-min-score` changes it (`-1` keeps every file). **Sort** orders that
+set: by **Similarity** by default, or by date, name, size, rating, liked or
+type, with **Show more** continuing it. A filter typed there narrows the set;
 words start a new search by those words instead. The
 server does the ranking, so it works at any library size, and the page never
 downloads a vector. It appears only once the library has embeddings; with none

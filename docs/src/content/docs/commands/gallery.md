@@ -116,7 +116,7 @@ stays visible even when a file has none of the people or location data yet.
 | Path | What you get |
 |------|--------------|
 | `/` | Every file, with a **Similar** button on each card once the library has embeddings (the Date page and the grid under the map have it too) |
-| `/search?like=<hash>`, `/search?q=...` | A ranking as a page of its own: files like one, or matching words, within the query's filters. **Similar** leads here, with a **Back** link to the page it was pressed on; **Open as a page** on a text-results strip does too, and a bookmark reopens it. **Show more** continues the ranking |
+| `/search?like=<hash>`, `/search?q=...` | A ranking as a page of its own: files like one scoring at least the Similar floor (`similar-min-score`, 0.65 by default, named in the header), or matching words, within the query's filters. **Similar** leads here, with a **Back** link to the page it was pressed on; **Open as a page** on a text-results strip does too, and a bookmark reopens it. **Sort** orders the set (**Similarity** or **Relevance** by default), and **Show more** continues it |
 | `/duplicates` | Duplicate groups by [kind](/commands/dedupe/#kinds), the same groups `dedupe review` writes, with **Trash copies** per group and **Trash all copies** in the toolbar |
 | `/people` | Face groups, and naming them. Singletons load as you scroll; naming one keeps your place |
 | `/date` | A Year / Month / Day drill-down. A year card shows up to 20 of its files, a month card up to 12 and a day card up to 6, tiled to fill a frame of one size per level; the pick changes each day |
@@ -391,6 +391,7 @@ These are the defaults every library starts from:
 | `routes.files.sort.field` | `date`, `name`, `size`, `rating`, `liked`, `type` | What the Library and Date grids and an event's files are ordered by; see [Sorting](#sorting) |
 | `routes.files.sort.dir` | `asc`, `desc` | Which way that order runs |
 | `routes.map.sort.field`, `routes.map.sort.dir` | as `routes.files.sort` | The same for the Map grid |
+| `routes.search.sort.field`, `routes.search.sort.dir` | `similarity` and the `routes.files.sort` fields | The same for a search page; `similarity` (the default) keeps its ranking |
 | `routes.events.sort.field` | `date`, `files`, `length`, `name` | What the Events overview orders trips by |
 | `routes.events.sort.dir` | `asc`, `desc` | Which way that order runs |
 
