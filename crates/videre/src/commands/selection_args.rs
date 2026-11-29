@@ -249,6 +249,8 @@ pub fn row_selection(
         liked: marks.is_some_and(|m| m.like),
         // No flag: only the query language's `is:creation`.
         creation: false,
+        // No flag: only the query language's `is:live`.
+        live: false,
         tags: tags.map(|t| t.tags.clone()).unwrap_or_default(),
         // Resolving a query needs the database; see [`with_query`].
         query: None,

@@ -314,9 +314,10 @@ fn term(key: &str, value: &str) -> Result<Expr, QueryError> {
         "is" => match value.as_str() {
             "liked" => leaf(|s| s.liked = true),
             "creation" => leaf(|s| s.creation = true),
+            "live" => leaf(|s| s.live = true),
             _ => {
                 return Err(refused(format!(
-                    "unknown is:{value}; is:liked and is:creation are the ones there are"
+                    "unknown is:{value}; is:liked, is:creation and is:live are the ones there are"
                 )))
             }
         },
@@ -666,7 +667,7 @@ pub fn values(conn: &rusqlite::Connection, key: &str, typed: &str) -> Vec<Value>
              WHERE ext IS NOT NULL AND ext != '' GROUP BY ext"),
         "mime" => sql("SELECT mime, mime, COUNT(*), NULL FROM file_hashes
              WHERE mime IS NOT NULL AND mime != '' GROUP BY mime"),
-        "is" => fixed(&["creation", "liked"]),
+        "is" => fixed(&["creation", "liked", "live"]),
         "type" => fixed(&["image", "video"]),
         "has" | "missing" => fixed(&["gps", "date"]),
         "pick" => fixed(&["keep", "reject"]),
@@ -897,7 +898,7 @@ mod suggest_tests {
 
     #[test]
     fn fixed_values_are_offered_for_their_keys() {
-        assert_eq!(inserts("is:"), ["is:creation", "is:liked"]);
+        assert_eq!(inserts("is:"), ["is:creation", "is:liked", "is:live"]);
         assert_eq!(inserts("type:v"), ["type:video"]);
         assert_eq!(inserts("has:"), ["has:gps", "has:date"]);
         assert_eq!(inserts("pick:"), ["pick:keep", "pick:reject"]);
@@ -998,6 +999,25 @@ mod resolve_tests {
             "no original beside it"
         );
         assert!(!rest.contains(&"h_efekt".to_string()), "{rest:?}");
+    }
+
+    #[test]
+    fn is_live_finds_live_photo_clips_and_never_their_stills() {
+        let (_t, ctx) = library();
+        let conn = videre_core::library_db::open_existing(&ctx).unwrap();
+        let root = ctx.paths.root.display().to_string();
+        conn.execute_batch(&format!(
+            "INSERT INTO file_hashes (path, hash, ext, mime, live_photo_id) VALUES
+               ('{root}/IMG_4453.MP4', 'h_canli_klip', 'mp4', 'video/mp4', 'CE2F7F34'),
+               ('{root}/IMG_4453.JPG', 'h_canli_foto', 'jpg', 'image/jpeg', 'CE2F7F34'),
+               ('{root}/kısa.mp4', 'h_kisa', 'mp4', 'video/mp4', '');"
+        ))
+        .unwrap();
+        assert_eq!(hashes(&ctx, "is:live"), ["h_canli_klip"]);
+        let rest = hashes(&ctx, "-is:live");
+        assert!(rest.contains(&"h_canli_foto".to_string()), "{rest:?}");
+        assert!(rest.contains(&"h_kisa".to_string()), "{rest:?}");
+        assert!(!rest.contains(&"h_canli_klip".to_string()), "{rest:?}");
     }
 
     #[test]

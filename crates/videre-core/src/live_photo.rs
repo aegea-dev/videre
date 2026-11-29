@@ -9,6 +9,9 @@
 //! (nom-exif 3.8, gamut-exif 2.0 and fpexif 0.0.3 hand over its bytes, as
 //! kamadak-exif does), hence the small reader below.
 
+use rusqlite::Connection;
+use std::collections::HashSet;
+
 /// The content identifier in an Apple MakerNote, as `kamadak-exif` returns
 /// its bytes. `None` for any other maker's note, a note without the tag, or
 /// one cut short; never panics on malformed input.
@@ -47,6 +50,34 @@ pub fn content_id_from_maker_note(note: &[u8]) -> Option<String> {
         return (!id.is_empty()).then(|| id.to_string());
     }
     None
+}
+
+/// Whether a row is a video, by the same routing every command uses.
+pub(crate) fn is_video(mime: Option<&str>, ext: &str) -> bool {
+    crate::mime_probe::effective_mime(mime, ext).is_some_and(crate::mime_probe::is_video_mime)
+}
+
+/// Hashes of Live Photo clips: video rows that carry an identifier. The
+/// query language's `is:live`; a still never matches.
+pub fn clip_hashes(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT hash, mime, coalesce(ext, '') FROM file_hashes WHERE live_photo_id <> ''",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut out = HashSet::new();
+    for row in rows {
+        let (hash, mime, ext) = row?;
+        if is_video(mime.as_deref(), &ext) {
+            out.insert(hash);
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

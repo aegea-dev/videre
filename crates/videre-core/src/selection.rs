@@ -175,6 +175,8 @@ pub struct RowSelection {
     /// Only Google Photos creations beside their originals
     /// (`crate::takeout_names`).
     pub creation: bool,
+    /// Only Live Photo clips (`crate::live_photo`), never their stills.
+    pub live: bool,
     /// Tags that must all be present (AND across multiple --tag values).
     pub tags: Vec<String>,
     /// A `--query`, resolved by the caller.
@@ -226,6 +228,7 @@ impl RowSelection {
             && self.label.is_none()
             && !self.liked
             && !self.creation
+            && !self.live
             && self.tags.is_empty()
             && self.query.is_none()
     }
@@ -299,6 +302,9 @@ impl RowSelection {
         }
         if self.creation {
             parts.push("is:creation".to_string());
+        }
+        if self.live {
+            parts.push("is:live".to_string());
         }
         for t in &self.tags {
             parts.push(format!("--tag {t}"));
@@ -420,6 +426,9 @@ impl RowSelection {
         }
         if self.creation {
             narrow(crate::takeout_names::creation_hashes(conn)?, &mut acc);
+        }
+        if self.live {
+            narrow(crate::live_photo::clip_hashes(conn)?, &mut acc);
         }
         for t in &self.tags {
             narrow(crate::tags::by_tag(conn, t)?, &mut acc);
