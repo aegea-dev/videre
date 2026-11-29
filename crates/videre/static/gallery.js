@@ -126,7 +126,9 @@ function buildPreview(f){
     date: bestDateJs(f),
     ext: f.ext,
     hash: f.hash,
-    liked: !!f.liked
+    liked: !!f.liked,
+    live: !!f.live,
+    live_clip: f.live_clip||null
   })));
   if(ext==='jpg'||ext==='jpeg'||ext==='png'||ext==='gif'||ext==='webp'||ext==='bmp'){
     // Grid/tile thumbnails are server-downscaled, not the full original:
@@ -169,16 +171,19 @@ function buildPreview(f){
     // video in the lightbox via data-lb-type=video. On error the whole badged
     // wrapper collapses to "no preview". Elsewhere (Linux, or a static export)
     // the plain inline <video> is kept, badged the same way.
-    var badge='<span class="vbadge" aria-hidden="true"></span>';
+    // A Live Photo's clip gets its own badge, so it does not pass for a video
+    // someone filmed; it still plays in the lightbox like one.
+    var badge=f.live?'<span class="lbadge" aria-hidden="true"></span>':'<span class="vbadge" aria-hidden="true"></span>';
+    var wrap=f.live?'<span class="vthumb" title="Live Photo clip">':'<span class="vthumb">';
     if(typeof VIDEO_POSTERS!=='undefined'&&VIDEO_POSTERS){
       var poster=rawUrl(f,480);
-      return '<span class="vthumb">'+
+      return wrap+
         '<img src="'+escA(poster)+'" class="thumb" loading="lazy" '+
         'data-lb-url="'+escA(url)+'" data-lb-type="video" data-lb-meta="'+metaAttr+'" '+
         'onerror="this.parentElement.outerHTML=\'<span class=no-prev>no preview</span>\'">'+
         badge+'</span>';
     }
-    return '<span class="vthumb">'+
+    return wrap+
       '<video src="'+escA(url)+'" class="thumb" preload="metadata" muted playsinline '+
       'data-lb-url="'+escA(url)+'" data-lb-type="video" data-lb-meta="'+metaAttr+'" '+
       'onerror="this.parentElement.outerHTML=\'<span class=no-prev>no preview</span>\'"></video>'+
@@ -363,6 +368,7 @@ const ICON_FILE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 const ICON_DATE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>';
 const ICON_SIZE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>';
 const ICON_PIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg>';
+const ICON_LIVE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" stroke-dasharray="2 2.4"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>';
 // Heart for the like toggle. One path; the CSS decides outline vs filled red by
 // the button's `liked` class (fill:none + stroke, or fill:red).
 const ICON_HEART='<svg viewBox="0 0 24 24" stroke-linejoin="round" stroke-linecap="round"><path d="M12 21C12 21 3 14.5 3 8.5 3 5.42 5.42 3 8.5 3c1.74 0 3.41 0.81 4.5 2.09C14.09 3.81 15.76 3 17.5 3 20.58 3 23 5.42 23 8.5 23 14.5 12 21 12 21Z" transform="translate(-1 0)"/></svg>';
@@ -401,6 +407,7 @@ function renderMetaPanel(meta){
     rows.push('<div class="lb-row">'+ICON_DATE+'<span>'+dInner+'</span></div>');
   }
   if(meta.size!=null) rows.push('<div class="lb-row">'+ICON_SIZE+'<span>'+fmtB(meta.size)+'</span></div>');
+  if(meta.live) rows.push('<div class="lb-row lb-live-row">'+ICON_LIVE+'<span>Live Photo clip</span></div>');
   if(meta.location){
     const locId = 'lbLoc'+Math.random().toString(36).slice(2);
     rows.push('<div class="lb-row lb-location">'+ICON_PIN+'<span id="'+locId+'">Loading location...</span></div>');
