@@ -108,3 +108,19 @@ test("the Filter panel offers Live Photo clips under Type", async ({ page, liveG
     "liked"
   ]);
 });
+
+test("is: values picked from two Filter panel columns combine with AND", async ({ page, liveGallery }) => {
+  await page.goto(liveGallery.baseURL);
+  await page.locator("#qbox-caret").click();
+  const column = (title: string) =>
+    page.locator("#qbox-options .qopt-col", { has: page.locator("h3", { hasText: title }) });
+  const live = column("Type").locator(".qopt-group[data-key=is] .qopt-val", { hasText: "live" });
+  await live.click();
+  await expect(live).toHaveAttribute("aria-pressed", "true");
+  await column("Rating and marks").locator(".qopt-group[data-key=is] .qopt-val", { hasText: "liked" }).click();
+  await page.locator(".qopt-apply").click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toContain("is:live");
+  const q = new URL(page.url()).searchParams.get("q")!;
+  expect(q).toContain("is:liked");
+  expect(q).not.toContain(" OR ");
+});
