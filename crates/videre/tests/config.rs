@@ -291,7 +291,7 @@ fn search_cutoffs_are_set_shown_and_checked() {
     let shown = String::from_utf8_lossy(&run(&library, &["config"]).stdout).to_string();
     assert!(shown.contains("search-min-match: 0 (default)"), "{shown}");
     assert!(
-        shown.contains("similar-min-score: none (default)"),
+        shown.contains("similar-min-score: 0.65 (default)"),
         "{shown}"
     );
 

@@ -584,7 +584,8 @@ cannot run, answer `400`.
 A text query's `score` is the match probability from 0 to 1; results below
 the library's `search_min_match` are left out when one is set (none by
 default). A `like` search's `score` is the
-similarity, from -1 to 1, kept above `similar_min_score` when that is set. See
+similarity, from -1 to 1, kept at or above `similar_min_score` (0.65 by
+default). See
 [search](/commands/search/).
 
 | Query | Meaning |

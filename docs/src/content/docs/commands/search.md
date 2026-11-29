@@ -137,11 +137,14 @@ videre search --image ~/Desktop/reference.jpg -k 40
 The query image does not need to be in your library. This is often the fastest
 way to find a series: pick one frame you remember and pull the rest.
 
-An image search scores by similarity, from -1 to 1, and keeps every ranked
-result unless you set a floor; the gallery's **Similar** uses the same one:
+An image search scores by similarity, from -1 to 1, and keeps results scoring
+at least 0.65; below that, matches stop looking alike. The gallery's
+**Similar** uses the same floor. Lower it to see more, or use `-1` to keep
+every ranked result:
 
 ```bash
 videre config set similar-min-score 0.6
+videre config set similar-min-score -1
 ```
 
 ## Using the results

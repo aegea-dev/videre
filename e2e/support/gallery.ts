@@ -231,7 +231,9 @@ export function f16Bytes(values: number[]): Uint8Array {
 const SEARCH_VECTORS: Record<string, number[]> = {
   "çiçek.jpg": [1, 0, 0, 0],
   "bahçe.jpg": [0.9, 0.1, 0, 0],
-  "deniz.jpg": [0, 1, 0, 0]
+  // 0.7 against çiçek: further than bahçe (0.9), still above the default
+  // Similar floor (0.65).
+  "deniz.jpg": [0.7, 0.714, 0, 0]
 };
 
 async function seedSearchEmbeddings(libraryRoot: string): Promise<void> {

@@ -9,9 +9,23 @@ var PAGE=settingIntInRange('routes.duplicates.pageSize'),sorted=GROUPS.slice(),s
 // Events overview orders events, by its own fields.
 var SORT=(function(){
   if(document.getElementById('map-plot'))return{key:'routes.map.sort'};
+  // The Search page orders its ranked set, by its ranking unless asked.
+  if(location.pathname==='/search')return{key:'routes.search.sort'};
   if(typeof GVIEW!=='undefined'&&GVIEW==='events'&&!(typeof GEVENT==='object'&&GEVENT))
     return{key:'routes.events.sort'};
   return{key:'routes.files.sort'};
+})();
+// A ranked page sorts by its ranking too: Similarity for an example,
+// Relevance for words. Only the Search page has a ranking to sort by.
+(function(){
+  if(SORT.key!=='routes.search.sort')return;
+  var label=new URLSearchParams(location.search).get('like')?'Similarity':'Relevance';
+  document.querySelectorAll('.sort-select').forEach(function(sel){
+    var o=document.createElement('option');
+    o.value='similarity';
+    o.textContent=label;
+    sel.insertBefore(o,sel.firstChild);
+  });
 })();
 var rerunDateView=null;  // set by each date renderer, so a sort change re-runs the view on screen
 var allFilesSorted=null; // ALLFILES, re-sorted per sort choice (static export only)
@@ -82,6 +96,16 @@ function sortFiles(files){
 }
 function refetchCurrentView(){
   var g=document.getElementById('gallery');
+  // A ranked Search page reorders its own set; the library loader below
+  // would replace the ranking with every file in the library.
+  if(g&&location.pathname==='/search'&&searchRanks()){
+    gRequest++; gLoading=false; gShown=0; galleryFiles=[]; searchMore=null;
+    clearTileMode(g); g.innerHTML='';
+    var head=document.getElementById('search-head');
+    if(head)head.remove();
+    runSearchPage();
+    return;
+  }
   if(g){
     gRequest++; gLoading=false; gShown=0; galleryFiles=[]; allFilesSorted=null;
     clearTileMode(g); g.innerHTML='';
@@ -1767,6 +1791,16 @@ function filtersParam(){
 // /search: the Library page ranking instead of listing. `like` ranks by an
 // example, the query's words by meaning; its filters narrow what is ranked.
 // Filters alone rank nothing, so they list, as on Library.
+// Whether the Search page ranks (an example or words), rather than lists.
+function searchRanks(){
+  var nav=document.getElementById('nav-search');
+  return !!(new URLSearchParams(location.search).get('like')||(nav&&nav.value.trim()));
+}
+// The sort the ranked set is paged in: none for its ranking.
+function searchSortParam(){
+  var s=sortState();
+  return s.field==='similarity'?'':'&sort='+encodeURIComponent(s.field)+'&dir='+encodeURIComponent(s.dir);
+}
 function runSearchPage(){
   var params=new URLSearchParams(location.search);
   var like=params.get('like')||'';
@@ -1781,7 +1815,7 @@ function runSearchPage(){
   g.parentNode.insertBefore(head,g);
   var btn=document.getElementById('gallery-more');
   if(btn)btn.style.display='none';
-  var base='/api/search?limit='+SPAGE+(like?'&like='+encodeURIComponent(like):'')+galleryQueryParam();
+  var base='/api/search?limit='+SPAGE+(like?'&like='+encodeURIComponent(like):'')+galleryQueryParam()+searchSortParam();
   // Where the next page starts in the ranking. Kept apart from the cards
   // shown, since a ranked hash with no row is skipped but still ranked.
   var offset=0,title=null;
@@ -1808,7 +1842,13 @@ function runSearchPage(){
           return copy;
         }).filter(Boolean);
         var shown=gShown+files.length;
-        head.innerHTML=searchBackLink()+'<h2>'+title+'</h2><span class="results-count">'+shown+' result'+(shown===1?'':'s')+'</span>';
+        // The whole set's size, and for an example the floor that bounds it,
+        // which Settings > Config changes.
+        var total=(typeof d.total==='number')?d.total:shown;
+        var count=like?total+' similar':total+' result'+(total===1?'':'s');
+        var floor=(like&&typeof d.floor==='number')
+          ?'<a class="results-floor" href="/settings/config" title="Change the Similar floor">score &ge; '+d.floor+'</a>':'';
+        head.innerHTML=searchBackLink()+'<h2>'+title+'</h2><span class="results-count">'+count+'</span>'+floor;
         if(!shown){ g.innerHTML='<p class="muted">Nothing ranked.</p>'; return; }
         appendCards(files,shown);
         searchMore=d.more?next:null;

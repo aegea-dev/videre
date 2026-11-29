@@ -148,9 +148,10 @@ pub struct LibraryConfig {
     /// keeps every ranked result. See `videre_ml::search::Calibration`.
     pub search_min_match: f64,
     /// The least cosine an image search (Similar, `--image`) keeps, in
-    /// `[-1, 1]`; absent keeps every ranked result. Image against image has
-    /// no trained calibration, so this one is a cosine.
-    pub similar_min_score: Option<f64>,
+    /// `[-1, 1]`; `-1` keeps every ranked result. Image against image has
+    /// no trained calibration, so this one is a cosine. Default
+    /// [`SIMILAR_MIN_SCORE_DEFAULT`].
+    pub similar_min_score: f64,
     /// How many runs of each command `videre status` keeps, newest first
     /// (`pipeline_runs::track_in_as`). At least 1.
     pub run_history: u64,
@@ -175,6 +176,13 @@ pub const RUN_HISTORY_DEFAULT: u64 = 3;
 /// so any default floor hid real matches. Setting one is an explicit choice.
 pub const SEARCH_MIN_MATCH_DEFAULT: f64 = 0.0;
 
+/// The default image floor. Measured on SigLIP2 base 224 vectors of a
+/// 997-photo library (30 sampled queries): the median cosine to the rest of
+/// the library is about 0.55, at 0.6 a query keeps a median of 220 photos and
+/// at 0.65 a median of 72, and by eye matches stop looking alike just below
+/// 0.65. Without a floor every file counted as similar.
+pub const SIMILAR_MIN_SCORE_DEFAULT: f64 = 0.65;
+
 impl Default for LibraryConfig {
     /// The built-in defaults: the built-in embedding model, db-first XMP
     /// precedence, no export on watch, and the timeout floor left at its
@@ -196,7 +204,7 @@ impl Default for LibraryConfig {
             log_keep: LOG_KEEP_DEFAULT,
             log_max_age_days: LOG_MAX_AGE_DAYS_DEFAULT,
             search_min_match: SEARCH_MIN_MATCH_DEFAULT,
-            similar_min_score: None,
+            similar_min_score: SIMILAR_MIN_SCORE_DEFAULT,
             run_history: RUN_HISTORY_DEFAULT,
             street_detail: true,
         }
@@ -240,7 +248,7 @@ pub enum ConfigKey {
     LogMaxAgeDays,
     /// `search_min_match`, a number from 0 to 1.
     SearchMinMatch,
-    /// `similar_min_score`, a number from -1 to 1, or absent.
+    /// `similar_min_score`, a number from -1 to 1; absent means the default.
     SimilarMinScore,
     /// `run_history`, an integer from 1 through 100.
     RunHistory,
@@ -475,13 +483,13 @@ pub const KEYS: &[KeySpec] = &[
         cli: "similar-min-score",
         key: ConfigKey::SimilarMinScore,
         label: "Similar floor",
-        hint: "The least similarity an image search keeps; unset keeps every result",
+        hint: "The least similarity an image search keeps; -1 keeps every result",
         kind: Kind::Number {
             min: SIMILAR_MIN_SCORE_RANGE.0,
             max: SIMILAR_MIN_SCORE_RANGE.1,
         },
         applies: Applies::NextRun,
-        optional: true,
+        optional: false,
     },
     KeySpec {
         cli: "run-history",
@@ -816,7 +824,8 @@ fn config_from_table(table: &toml::Table, file: &Path) -> Result<LibraryConfig> 
             file,
             "similar_min_score",
             SIMILAR_MIN_SCORE_RANGE.0..=SIMILAR_MIN_SCORE_RANGE.1,
-        )?,
+        )?
+        .unwrap_or(SIMILAR_MIN_SCORE_DEFAULT),
         run_history: run_history_setting(table, file)?,
     })
 }
@@ -1278,7 +1287,7 @@ mod tests {
         );
         assert_eq!(
             value_json(&LibraryConfig::default(), ConfigKey::SimilarMinScore),
-            serde_json::Value::Null
+            serde_json::json!(SIMILAR_MIN_SCORE_DEFAULT)
         );
     }
 
@@ -1344,7 +1353,9 @@ mod tests {
         let (_t, ctx) = library_with_config("");
         let defaults = LibraryConfig::default();
         assert_eq!(defaults.search_min_match, 0.0);
-        assert_eq!(defaults.similar_min_score, None);
+        assert_eq!(defaults.similar_min_score, SIMILAR_MIN_SCORE_DEFAULT);
+        assert_eq!(SIMILAR_MIN_SCORE_DEFAULT, 0.65);
+        assert_eq!(load(&ctx.paths).unwrap().similar_min_score, 0.65);
 
         edit(
             &ctx,
@@ -1352,18 +1363,20 @@ mod tests {
             Some(toml::Value::Float(0.25)),
         )
         .unwrap();
-        // A whole number is a fine probability or cosine too.
+        // A whole number is a fine probability or cosine too; -1 keeps
+        // every ranked result.
         edit(
             &ctx,
             ConfigKey::SimilarMinScore,
-            Some(toml::Value::Integer(0)),
+            Some(toml::Value::Integer(-1)),
         )
         .unwrap();
         let loaded = load(&ctx.paths).unwrap();
         assert_eq!(loaded.search_min_match, 0.25);
-        assert_eq!(loaded.similar_min_score, Some(0.0));
+        assert_eq!(loaded.similar_min_score, -1.0);
+        // Unsetting returns to the default floor, not to "keep everything".
         edit(&ctx, ConfigKey::SimilarMinScore, None).unwrap();
-        assert_eq!(load(&ctx.paths).unwrap().similar_min_score, None);
+        assert_eq!(load(&ctx.paths).unwrap().similar_min_score, 0.65);
     }
 
     #[test]

@@ -1464,6 +1464,12 @@ fn search_fixture() -> TestLibrary {
             ("dddd", [0.0, 1.0, 0.0, 0.0]),
         ],
     );
+    // Every ranked result: these tests are about order, not the floor.
+    std::fs::write(
+        lib.root.join(".videre/config.toml"),
+        "similar_min_score = -1\n",
+    )
+    .unwrap();
     lib
 }
 
@@ -1510,6 +1516,66 @@ fn similar_drops_neighbours_below_the_library_s_floor() {
         .map(|s| s.split('"').next().unwrap())
         .collect();
     assert_eq!(hashes, vec!["bbbb", "cccc"], "{body}");
+}
+
+/// With no floor configured, Similar keeps only scores of at least 0.65:
+/// against aaaa, bbbb scores 0.9, cccc 0.5 and dddd 0.
+#[test]
+fn similar_keeps_only_scores_above_the_default_floor() {
+    let lib = search_fixture();
+    std::fs::write(lib.root.join(".videre/config.toml"), "").unwrap();
+    let server = Server::start(&lib);
+    let (status, body) = server.get("/api/search?like=aaaa&limit=10");
+    assert_eq!(status, 200, "{body}");
+    let hashes: Vec<&str> = body
+        .split("\"hash\":\"")
+        .skip(1)
+        .map(|s| s.split('"').next().unwrap())
+        .collect();
+    assert_eq!(hashes, vec!["bbbb"], "{body}");
+}
+
+/// A Similar page sorted by name orders the similar set itself, paged, and
+/// counts the whole set.
+#[test]
+fn similar_sorts_its_own_set_by_name_and_pages_it() {
+    let lib = search_fixture();
+    let server = Server::start(&lib);
+    let hashes = |body: &str| -> Vec<String> {
+        body.split("\"hash\":\"")
+            .skip(1)
+            .map(|s| s.split('"').next().unwrap().to_string())
+            .collect()
+    };
+    let (status, body) = server.get("/api/search?like=aaaa&sort=name&dir=desc&limit=2");
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(hashes(&body), ["dddd", "cccc"], "{body}");
+    assert!(body.contains("\"total\":3"), "{body}");
+    assert!(body.contains("\"more\":true"), "{body}");
+    let (_, body) = server.get("/api/search?like=aaaa&sort=name&dir=desc&limit=2&offset=2");
+    assert_eq!(hashes(&body), ["bbbb"], "{body}");
+    assert!(body.contains("\"more\":false"), "{body}");
+}
+
+/// Sorting never reaches past the floor, and the floor is reported.
+#[test]
+fn a_sorted_similar_set_stays_above_the_floor() {
+    let lib = search_fixture();
+    std::fs::write(
+        lib.root.join(".videre/config.toml"),
+        "similar_min_score = 0.4\n",
+    )
+    .unwrap();
+    let server = Server::start(&lib);
+    let (_, body) = server.get("/api/search?like=aaaa&sort=name&dir=asc&limit=10");
+    let got: Vec<&str> = body
+        .split("\"hash\":\"")
+        .skip(1)
+        .map(|s| s.split('"').next().unwrap())
+        .collect();
+    assert_eq!(got, ["bbbb", "cccc"], "{body}");
+    assert!(body.contains("\"floor\":0.4"), "{body}");
+    assert!(body.contains("\"total\":2"), "{body}");
 }
 
 /// The example is not one of its own neighbours.

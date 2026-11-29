@@ -135,6 +135,8 @@ th.preview-th{width:130px}
 .results-open{font-size:12px}
 .results-back{font-size:13px;text-decoration:none;white-space:nowrap}
 .results-count{color:#71717a;font-size:12px}
+.results-floor{margin-left:8px;color:#2563eb;font-size:12px;text-decoration:none}
+.results-floor:hover{text-decoration:underline}
 #search-head{margin:12px 16px 0}
 .results-strip{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}
 .rcard{flex:0 0 auto;width:132px;text-align:center;position:relative}

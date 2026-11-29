@@ -18,6 +18,8 @@
   "routes.date.day.height": { "section": "date", "label": "Day card height", "type": "int", "min": 80, "max": 1200, "unit": "px", "control": "slider", "step": 10 },
 
   "routes.search.pageSize": { "section": "search", "label": "Page size", "hint": "Results loaded at a time", "type": "int", "min": 1, "max": 200 },
+  "routes.search.sort.field": { "section": "search", "label": "Sort by", "type": "enum", "options": ["similarity", "date", "name", "size", "rating", "liked", "type"] },
+  "routes.search.sort.dir": { "section": "search", "label": "Sort order", "type": "enum", "options": ["desc", "asc"] },
 
   "routes.events.sort.field": { "section": "events", "label": "Sort by", "type": "enum", "options": ["date", "files", "length", "name"] },
   "routes.events.sort.dir": { "section": "events", "label": "Sort order", "type": "enum", "options": ["desc", "asc"] },

@@ -222,10 +222,15 @@ fn show(ctx: &CommandContext) -> Result<()> {
             ""
         }
     );
-    match config.similar_min_score {
-        Some(score) => println!("similar-min-score: {score}"),
-        None => println!("similar-min-score: none (default)"),
-    }
+    println!(
+        "similar-min-score: {}{}",
+        config.similar_min_score,
+        if config.similar_min_score == library_config::SIMILAR_MIN_SCORE_DEFAULT {
+            " (default)"
+        } else {
+            ""
+        }
+    );
     println!(
         "run-history:   {} run(s) per command{}",
         config.run_history,
