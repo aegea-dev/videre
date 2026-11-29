@@ -274,6 +274,9 @@ renditions apply embedded EXIF orientation before resizing and encoding. The
 gallery adds an opaque preview-version query when needed to keep browser and
 server caches in step; local API callers do not need to supply it.
 
+`original=1` returns the file exactly as stored, never converted or resized,
+so a HEIC comes back as a HEIC. The lightbox's Save and Share use it.
+
 MP4 and MOV responses support one standard `Range: bytes=...` request and are
 streamed from disk. A satisfiable range returns `206 Partial Content` with
 `Accept-Ranges`, `Content-Range` and `Content-Length` headers. An invalid or
