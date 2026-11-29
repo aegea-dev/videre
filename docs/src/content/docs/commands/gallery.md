@@ -359,7 +359,7 @@ These are the defaults every library starts from:
       "month": { "width": 220, "height": 150 },
       "day": { "width": 160, "height": 110 }
     },
-    "search": { "pageSize": 96 },
+    "search": { "pageSize": 96, "sort": { "field": "similarity", "dir": "desc" } },
     "events": { "sort": { "field": "date", "dir": "desc" } },
     "people": { "align": "right", "reclusterOpen": false, "pageSize": 200 },
     "duplicates": { "pageSize": 100, "kinds": ["exact", "resized", "creation"] },
