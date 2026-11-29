@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::Path;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct FileRow {
     pub(crate) path: String,
     pub(crate) hash: String,
@@ -71,6 +71,17 @@ pub(crate) fn attach_live_clips<'a>(
             .cloned();
     }
     Ok(())
+}
+
+/// [`attach_live_clips`] for a view: a failed pairing costs `rows` their
+/// LIVE badges, never the page or the export, and is logged once.
+pub(crate) fn pair_live_clips<'a>(
+    conn: &Connection,
+    rows: impl IntoIterator<Item = &'a mut FileRow>,
+) {
+    if let Err(e) = attach_live_clips(conn, rows) {
+        tracing::warn!("Live Photo pairing failed: {e}");
+    }
 }
 
 pub(crate) struct Stats {
@@ -1139,9 +1150,7 @@ pub(crate) fn group_rows(
         .iter()
         .filter_map(|g| {
             let mut rows: Vec<FileRow> = g.files.iter().filter_map(|f| row(&f.path)).collect();
-            if let Err(e) = attach_live_clips(conn, rows.iter_mut()) {
-                tracing::warn!("Live Photo pairing failed: {e}");
-            }
+            pair_live_clips(conn, rows.iter_mut());
             (rows.len() > 1).then_some((g.kind, rows))
         })
         .collect()
@@ -1195,7 +1204,7 @@ pub(crate) fn query_all_files(conn: &Connection) -> Vec<FileRow> {
         .filter_map(|r| r.ok())
         .filter(|f| std::path::Path::new(&f.path).exists())
         .collect();
-    attach_live_clips(conn, files.iter_mut()).expect("failed to pair Live Photos");
+    pair_live_clips(conn, files.iter_mut());
     files
 }
 
@@ -1795,6 +1804,52 @@ mod tests {
             rows[0].0.live_clip, None,
             "removing the clip ends the pairing"
         );
+    }
+
+    /// A failed pairing leaves the export unpaired and says so once; it
+    /// never stops the export.
+    #[test]
+    fn a_pairing_error_exports_the_files_unpaired() {
+        #[derive(Clone, Default)]
+        struct Buf(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Buf {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let still = dir.path().join("Gökçe.jpg");
+        std::fs::write(&still, b"x").unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        videre_core::library_db::ensure_scan_schema(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO file_hashes (path, hash, ext, mime, size_bytes, live_photo_id)
+             VALUES (?1, 'aa01', 'jpg', 'image/jpeg', 1, 'CE2F')",
+            [still.to_str().unwrap()],
+        )
+        .unwrap();
+        // A clip whose hash is not text: reading the pairing fails.
+        conn.execute_batch(
+            "INSERT INTO file_hashes (path, hash, ext, mime, size_bytes, live_photo_id)
+             VALUES ('/yok/Gökçe.mov', X'00', 'mov', 'video/quicktime', 1, 'CE2F')",
+        )
+        .unwrap();
+        let buf = Buf::default();
+        let w = buf.clone();
+        let sub = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || w.clone())
+            .finish();
+        let files = tracing::subscriber::with_default(sub, || query_all_files(&conn));
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].live_clip, None);
+        let log = String::from_utf8_lossy(&buf.0.lock().unwrap()).into_owned();
+        assert_eq!(log.matches("WARN").count(), 1, "{log}");
+        assert!(log.contains("Live Photo pairing failed"), "{log}");
     }
 
     fn geo_connection(rows: &str) -> Connection {

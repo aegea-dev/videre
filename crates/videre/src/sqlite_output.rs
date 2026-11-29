@@ -213,6 +213,7 @@ pub fn orient_unoriented(conn: &rusqlite::Connection) -> anyhow::Result<usize> {
         min_read_rate_mb_s, run_with_timeout, timeout_for_size, STAT_TIMEOUT,
     };
     let mut sized: Vec<(String, Option<(u32, u32)>)> = Vec::new();
+    let mut unreadable: Vec<String> = Vec::new();
     for (path, mime, ext) in rows {
         // Every read on the library volume is bounded, so a drive that stops
         // answering skips its files rather than hanging the scan.
@@ -220,6 +221,7 @@ pub fn orient_unoriented(conn: &rusqlite::Connection) -> anyhow::Result<usize> {
         let Ok(Ok(len)) = run_with_timeout(STAT_TIMEOUT, move || {
             std::fs::metadata(owned).map(|m| m.len())
         }) else {
+            unreadable.push(path);
             continue;
         };
         let owned = std::path::PathBuf::from(&path);
@@ -227,10 +229,12 @@ pub fn orient_unoriented(conn: &rusqlite::Connection) -> anyhow::Result<usize> {
         let Ok(Ok(size)) = run_with_timeout(budget, move || {
             Ok::<_, std::io::Error>(crate::display_size::of_path(&owned, mime.as_deref(), &ext))
         }) else {
+            unreadable.push(path);
             continue;
         };
         sized.push((path, size));
     }
+    warn_unreadable("its displayed size", unreadable);
     let tx = conn.unchecked_transaction()?;
     {
         // A file with no readable size (not an image or video) keeps what it
@@ -266,6 +270,7 @@ pub fn identify_live_photos(conn: &rusqlite::Connection) -> anyhow::Result<usize
     }
     use videre_core::io_timeout::{run_with_timeout, DEFAULT_IO_TIMEOUT};
     let mut settled: Vec<(String, String)> = Vec::new();
+    let mut unreadable: Vec<String> = Vec::new();
     for (path, mime, ext) in rows {
         if !crate::hasher::may_carry_live_photo_id(mime.as_deref(), &ext) {
             settled.push((path, String::new()));
@@ -276,10 +281,12 @@ pub fn identify_live_photos(conn: &rusqlite::Connection) -> anyhow::Result<usize
         let Ok(Some(id)) = run_with_timeout(DEFAULT_IO_TIMEOUT, move || {
             crate::hasher::live_photo_id_of(&owned, mime.as_deref(), &ext)
         }) else {
+            unreadable.push(path);
             continue;
         };
         settled.push((path, id));
     }
+    warn_unreadable("a Live Photo identifier", unreadable);
     let tx = conn.unchecked_transaction()?;
     {
         let mut update = tx.prepare("UPDATE file_hashes SET live_photo_id = ?2 WHERE path = ?1")?;
@@ -289,6 +296,19 @@ pub fn identify_live_photos(conn: &rusqlite::Connection) -> anyhow::Result<usize
     }
     tx.commit()?;
     Ok(settled.len())
+}
+
+/// One warning for a backfill's files that could not be read now (a drive
+/// not plugged in, a read that timed out): they keep their rows and a later
+/// scan tries them again, so this is the only trace they leave.
+fn warn_unreadable(what: &str, mut paths: Vec<String>) {
+    paths.sort();
+    if let Some(first) = paths.first() {
+        tracing::warn!(
+            "{} existing file(s) could not be read for {what}; a later scan tries them again (first: {first})",
+            paths.len()
+        );
+    }
 }
 
 #[cfg(test)]
@@ -605,5 +625,89 @@ mod tests {
             )
             .unwrap();
         assert_eq!(location, ("Üsküdar".into(), 17));
+    }
+
+    /// Run `f` under a subscriber that keeps what it logs.
+    fn logged<T>(f: impl FnOnce() -> T) -> (T, String) {
+        #[derive(Clone, Default)]
+        struct Buf(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Buf {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let buf = Buf::default();
+        let w = buf.clone();
+        let sub = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || w.clone())
+            .finish();
+        let out = tracing::subscriber::with_default(sub, f);
+        let text = String::from_utf8_lossy(&buf.0.lock().unwrap()).into_owned();
+        (out, text)
+    }
+
+    /// Two rows whose files are gone, both waiting for the backfills.
+    fn unreadable_rows() -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        videre_core::library_db::ensure_scan_schema(&conn).unwrap();
+        let mut a = rec("/yok/çiçek.jpg", "h1");
+        a.mime = Some("image/jpeg".into());
+        let mut b = rec("/yok/ağaç.jpg", "h2");
+        b.mime = Some("image/jpeg".into());
+        write_records_to(&conn, &[a, b]).unwrap();
+        conn.execute_batch("UPDATE file_hashes SET live_photo_id = NULL, dims_oriented = NULL")
+            .unwrap();
+        conn
+    }
+
+    fn warnings(log: &str) -> Vec<&str> {
+        log.lines().filter(|l| l.contains("WARN")).collect()
+    }
+
+    #[test]
+    fn the_live_photo_backfill_logs_files_it_cannot_read_once() {
+        let conn = unreadable_rows();
+        let (settled, log) = logged(|| identify_live_photos(&conn).unwrap());
+        assert_eq!(settled, 0);
+        let warned = warnings(&log);
+        assert_eq!(warned.len(), 1, "{log}");
+        assert!(
+            warned[0].contains("2 existing file(s)") && warned[0].contains("/yok/ağaç.jpg"),
+            "{log}"
+        );
+        let pending: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM file_hashes WHERE live_photo_id IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(pending, 2, "both stay for a later scan");
+    }
+
+    #[test]
+    fn the_size_backfill_logs_files_it_cannot_read_once() {
+        let conn = unreadable_rows();
+        let (settled, log) = logged(|| orient_unoriented(&conn).unwrap());
+        assert_eq!(settled, 0);
+        let warned = warnings(&log);
+        assert_eq!(warned.len(), 1, "{log}");
+        assert!(
+            warned[0].contains("2 existing file(s)") && warned[0].contains("/yok/ağaç.jpg"),
+            "{log}"
+        );
+        let pending: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM file_hashes WHERE dims_oriented IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(pending, 2, "both stay for a later scan");
     }
 }
