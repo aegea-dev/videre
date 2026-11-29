@@ -79,21 +79,22 @@ th.preview-th{width:130px}
 .lb-prev{left:16px}
 .lb-next{right:16px}
 .lb-nav[hidden]{display:none}
-.lb-controls{position:absolute;top:10px;right:10px;display:flex;gap:8px;z-index:1002}
-.lb-similar,.lb-rotate,.lb-fs,.lb-close{width:34px;height:34px;border-radius:6px;border:none;background:rgba(0,0,0,.5);color:#fff;font-size:19px;line-height:1;cursor:pointer;padding:0;-webkit-user-select:none;user-select:none}
-.lb-rotate{font-size:22px}
-.lb-close{font-size:24px}
-.lb-similar:hover,.lb-rotate:hover,.lb-fs:hover,.lb-close:hover{background:rgba(0,0,0,.75)}
-.lb-rotate:disabled{opacity:.5;cursor:default}
+/* The controls wrap rather than run off a narrow stage, and keep clear of the LIVE badge on the left. */
+.lb-controls{position:absolute;top:10px;right:10px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:calc(100% - 84px);z-index:1002}
+/* An outline and a shadow keep every control visible on a dark photo and a light one alike. */
+.lb-btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:32px;height:32px;border-radius:6px;border:1px solid rgba(255,255,255,.45);background:rgba(24,24,27,.85);box-shadow:0 1px 4px rgba(0,0,0,.5);color:#fff;font-size:18px;line-height:1;cursor:pointer;padding:0;text-decoration:none;-webkit-user-select:none;user-select:none}
+.lb-rotate{font-size:21px}
+.lb-close{font-size:23px}
+.lb-btn:hover{background:rgba(0,0,0,.95);border-color:#fff}
+.lb-btn:disabled{opacity:.5;cursor:default}
 #lb-live-vid{position:absolute;object-fit:contain;pointer-events:none;z-index:1}
 #lb-live-vid[hidden]{display:none}
-.lb-live{position:absolute;top:10px;left:10px;z-index:1002;height:24px;padding:0 8px;border:none;border-radius:6px;background:rgba(0,0,0,.5);color:#fff;font:600 11px/24px system-ui,sans-serif;letter-spacing:.06em;cursor:pointer}
-.lb-live:hover{background:rgba(0,0,0,.75)}
+.lb-live{position:absolute;top:10px;left:10px;z-index:1002;height:24px;padding:0 8px;border:1px solid rgba(255,255,255,.45);box-shadow:0 1px 4px rgba(0,0,0,.5);border-radius:6px;background:rgba(24,24,27,.85);color:#fff;font:600 11px/24px system-ui,sans-serif;letter-spacing:.06em;cursor:pointer}
+.lb-live:hover{background:rgba(0,0,0,.95);border-color:#fff}
 .lb-live[hidden]{display:none}
 .lb-live.broken{text-decoration:line-through;opacity:.6;cursor:default}
 .lb-stage.zooming .lb-live{display:none}
-.lb-similar[hidden],.lb-rotate[hidden],.lb-fs[hidden]{display:none}
-.lb-similar{display:inline-flex;align-items:center;justify-content:center}
+.lb-btn[hidden]{display:none}
 .lightbox:fullscreen{background:#000}
 .lightbox:fullscreen .lb-stage{max-width:100vw;max-height:100vh}
 .lightbox:fullscreen img,.lightbox:fullscreen video{max-width:100vw;max-height:100vh}
