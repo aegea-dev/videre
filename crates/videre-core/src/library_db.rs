@@ -777,7 +777,9 @@ fn validate_row_containment(ctx: &LibraryContext, conn: &Connection) -> Result<(
             let dot_component = stored
                 .components()
                 .any(|component| matches!(component, Component::CurDir | Component::ParentDir));
-            if dot_component || !stored.starts_with(&root) {
+            // Either Unicode form of the root's name: a library opened from
+            // inside an exFAT folder names it decomposed, a typed one not.
+            if dot_component || !crate::path_form::starts_with(stored, &root) {
                 bail!(
                     "the database at {} indexes {}, which is outside the library root {}; it belongs to a different library, so nothing was read or changed",
                     ctx.paths.db.display(),
@@ -2422,6 +2424,33 @@ mod tests {
         assert!(initialize(&fresh).is_err());
         assert_eq!(std::fs::read(&ctx.paths.db).unwrap(), before);
         assert_eq!(std::fs::read(&ctx.paths.config).unwrap(), before_cfg);
+    }
+
+    /// exFAT on macOS reports a folder's name decomposed when the library is
+    /// opened from inside it, while a typed `--library` is precomposed: rows
+    /// written in one form still belong to the root named in the other.
+    #[test]
+    fn a_row_in_the_other_unicode_form_of_the_root_belongs_to_the_library() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Gökçe");
+        std::fs::create_dir(&root).unwrap();
+        let ctx = LibraryContext::new(&root, &temp.path().join("cache")).unwrap();
+        let typed = ctx.paths.root.to_str().unwrap().to_string();
+        assert!(typed.ends_with("Gökçe"), "{typed}");
+        let decomposed = format!(
+            "{}Go\u{308}kc\u{327}e/a.jpg",
+            &typed[..typed.len() - "Gökçe".len()]
+        );
+        {
+            let conn = initialize(&ctx).unwrap();
+            conn.execute(
+                "INSERT INTO file_hashes (path, hash) VALUES (?1, 'h')",
+                params![decomposed],
+            )
+            .unwrap();
+        }
+        let fresh = LibraryContext::new(&ctx.paths.root, &ctx.cache.base).unwrap();
+        open_existing(&fresh).unwrap();
     }
 
     #[test]

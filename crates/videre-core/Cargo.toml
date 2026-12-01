@@ -35,6 +35,7 @@ ureq = { version = "~3.4.0", features = ["json"] }
 matrixmultiply = "~0.3.11"
 tempfile = "~3.27.0"
 tracing = "~0.1.44"
+unicode-normalization = "~0.1.26"
 # In-process HEIC and video decoding for Linux, named only in
 # `native_decode.rs` so the whole backend can be swapped out in one step.
 heif-oxide = "~0.1.1"
