@@ -5286,6 +5286,7 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+ "unicode-normalization",
  "ureq",
  "yuv",
 ]

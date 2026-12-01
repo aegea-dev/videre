@@ -636,15 +636,10 @@ fn by_paths(
     Ok(out)
 }
 
+/// By whole components, each in either Unicode form (`crate::path_form`):
+/// a typed `Gökçe` matches the decomposed name exFAT stores.
 fn under(path: &Path, root: &Path) -> bool {
-    let mut a = path.components();
-    for c in root.components() {
-        match a.next() {
-            Some(x) if x == c => {}
-            _ => return false,
-        }
-    }
-    true
+    crate::path_form::starts_with(path, root)
 }
 
 /// What a *walking* command was asked to work on.
@@ -1277,6 +1272,28 @@ mod resolve_tests {
 
         assert!(under(Path::new("/lib/a.jpg"), Path::new("/lib")));
         assert!(!under(Path::new("/library/a.jpg"), Path::new("/lib")));
+    }
+
+    #[test]
+    fn a_folder_matches_in_either_unicode_form() {
+        // exFAT on macOS stores `Gökçe` decomposed; a typed name is precomposed.
+        let nfd = Path::new("/Volumes/disk/Go\u{308}kc\u{327}e tatil/a.jpg");
+        let nfc = Path::new("/Volumes/disk/Gökçe tatil/a.jpg");
+        assert!(under(nfd, Path::new("/Volumes/disk/Gökçe tatil")));
+        assert!(under(
+            nfc,
+            Path::new("/Volumes/disk/Go\u{308}kc\u{327}e tatil")
+        ));
+        // Still whole components: a longer name is another folder.
+        assert!(!under(nfd, Path::new("/Volumes/disk/Gökçe")));
+        // ı has no decomposed form and stays a different letter from i.
+        assert!(!under(Path::new("/Işıl/a.jpg"), Path::new("/Işil")));
+
+        let walk = PathSelection {
+            paths: vec![PathBuf::from("/Volumes/disk/Gökçe tatil")],
+            ..Default::default()
+        };
+        assert!(walk.accepts(nfd));
     }
 
     #[test]

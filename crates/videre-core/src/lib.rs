@@ -39,6 +39,7 @@ pub mod location_cluster;
 pub mod marks;
 pub mod mime_probe;
 pub mod native_decode;
+pub mod path_form;
 pub mod person;
 pub mod person_search;
 pub mod pipeline_runs;

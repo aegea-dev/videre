@@ -79,7 +79,9 @@ Three kinds of path appear on the command line, and they are not the same:
 A `--path` filter is a subtree of the library. It is accepted in its given and
 canonical forms, and a path that resolves outside the library root, or through a
 symlink that escapes it, is rejected rather than silently widening the request.
-Only the database-backed commands (`search`, `embed`, `faces`, `classify`,
+A folder name matches however its accented letters are encoded: exFAT drives on
+macOS store `Gökçe` decomposed, and `--path Gökçe` or `path:Gökçe` typed
+normally still finds it. Only the database-backed commands (`search`, `embed`, `faces`, `classify`,
 `mark`, `export`, `tag`) take `--path`; `scan`, `watch` and `pipeline` walk the
 whole library. Existing `.videre` state is never treated as media.
 
