@@ -16,6 +16,30 @@ version number and are released together.
 ## [Unreleased]
 
 
+## [0.67.1] - 2026-12-01
+
+### Fixed
+
+- **Folder filters match accented names on exFAT drives.** macOS hands back
+  names on exFAT decomposed (`o` plus a combining mark), while a typed name is
+  precomposed, so `--path "Gökçe tatil"` and `path:"Gökçe tatil"` matched
+  nothing there, silently, while the same filter worked on APFS. Every folder
+  with ö, ç, ğ, ü or ş was affected. Both spellings of a name now match, and a
+  library opened from inside its exFAT folder is no longer refused as
+  foreign. See [paths](https://docs.videre.sh/reference/paths/).
+- **Live Photos on date and event covers.** A clip used as a cover showed the
+  ordinary play badge, and a still reached from a cover had no LIVE badge;
+  both are now paired like any other tile.
+- **Deleting a Live Photo clip clears its pairing.** The stills left behind
+  kept pointing at the trashed clip, so hovering their LIVE badge failed and
+  marked it as "cannot be played".
+- **The static export no longer stops on a Live Photo pairing error.** It
+  logs the error and keeps the files unpaired.
+- **Scans say which files they skipped while backfilling.** The Live Photo
+  and displayed-size backfills passed over a file they could not read (a
+  drive not plugged in, a read that timed out) without a trace; each now logs
+  one warning per run with the count and the first path.
+
 ## [0.67.0] - 2026-11-29
 
 ### Added
@@ -3694,7 +3718,8 @@ takes the model id explicitly instead of reading it from the environment.
   skip it rather than failing.
 - First release published to crates.io.
 
-[Unreleased]: https://github.com/aegea-dev/videre/compare/v0.67.0...HEAD
+[Unreleased]: https://github.com/aegea-dev/videre/compare/v0.67.1...HEAD
+[0.67.1]: https://github.com/aegea-dev/videre/compare/v0.67.0...v0.67.1
 [0.67.0]: https://github.com/aegea-dev/videre/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/aegea-dev/videre/compare/v0.65.1...v0.66.0
 [0.65.1]: https://github.com/aegea-dev/videre/compare/v0.65.0...v0.65.1
