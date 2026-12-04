@@ -362,6 +362,7 @@ export const test = base.extend<
     emptyGallery: GallerySession;
     heicGallery: GallerySession;
     liveGallery: GallerySession;
+    codecGallery: GallerySession;
   },
   {
     galleryServer: GallerySession;
@@ -458,6 +459,21 @@ export const test = base.extend<
   },
   isolatedGallery: async ({}, use) => {
     const session = await startGallery();
+    try {
+      await use(session);
+    } finally {
+      await stopGallery(session);
+    }
+  },
+  // Clips in codecs browsers differ on: HEVC (no picture in Chromium on
+  // Linux), Motion JPEG with PCM sound (no picture in Chromium or Firefox),
+  // and H.264, which every browser plays.
+  codecGallery: async ({}, use) => {
+    const session = await startGalleryWith([
+      { name: "gece.mov", fixture: "hevc_tiny.mov", mtime: "2023-03-01T00:00:00Z" },
+      { name: "eski kamera.mov", fixture: "mjpeg_pcm_tiny.mov", mtime: "2023-02-01T00:00:00Z" },
+      { name: "kısa.mp4", fixture: "red_1s.mp4", mtime: "2023-01-01T00:00:00Z" }
+    ]);
     try {
       await use(session);
     } finally {

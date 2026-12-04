@@ -161,7 +161,7 @@ test("a video the browser cannot play says so and offers the original", async ({
   await expect(shownName(page)).toHaveText("c_clip.mp4");
   const notice = page.locator("#lb-unplayable");
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText("cannot play");
+  await expect(notice).toContainText("can't play");
   const link = notice.locator("a");
   await expect(link).toHaveAttribute("download", "c_clip.mp4");
   await expect(link).toHaveAttribute("href", /\/raw/);

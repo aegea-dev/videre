@@ -17,7 +17,6 @@ and runs on Linux, where HEIC and video are decoded differently.
 | HEIC decoding | yes (QuickLook) | yes (built in) |
 | Video frame extraction | yes (QuickLook) | yes (built in, first keyframe) |
 | HEIC and video scanning, hashing, EXIF | yes | yes |
-| File creation time | yes | always empty |
 
 ## Linux distributions
 
@@ -70,6 +69,32 @@ QuickLook, so videre decodes them itself, with nothing to install:
   than on macOS.
 
 Regular JPEG, PNG, GIF, WebP, BMP and TIFF work identically on both platforms.
+
+## Videos in Linux browsers
+
+The gallery plays a clip with the browser's own decoder, so what plays depends
+on the browser, not on videre. Measured on Debian and Ubuntu:
+
+| | H.264 | HEVC | Motion JPEG |
+|-|-------|------|-------------|
+| Chromium, Chrome | plays | sound, no picture | no |
+| Firefox | plays | plays | no |
+
+For a clip the browser cannot show, the lightbox keeps the poster frame, says
+which format it is, and offers to save the original or open it in your video
+player. Motion JPEG clips also get no poster frame on Linux, since videre
+cannot decode them there yet.
+
+The map view needs WebGL. In a browser or virtual machine without it, the map
+stays empty and the grid of places beside it still works.
+
+## Runtime libraries
+
+Besides glibc 2.39, the Linux binaries need the C++ runtime from GCC 13 or
+newer (`libstdc++6`) and the system CA certificates (`ca-certificates`). The
+model hub client needs the certificates even when the models are already
+downloaded. Desktop installs of the distributions above have both; minimal
+container images may not.
 
 ## Building on ARM64 Linux
 
