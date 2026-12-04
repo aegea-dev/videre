@@ -6,6 +6,7 @@ pub mod face_align;
 pub mod face_detect;
 pub mod face_embed;
 pub mod face_models;
+pub mod hub;
 pub mod model;
 pub mod pipeline;
 pub mod preprocess;

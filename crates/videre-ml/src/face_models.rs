@@ -32,7 +32,7 @@ pub fn build_session(model_path: &Path, intra_threads: usize) -> Result<Session>
 /// Download (or return cached) SCRFD detector and ArcFace recognizer weights.
 /// Uses hf-hub blocking API; downloads ~200 MB on first run into ~/.cache/huggingface/.
 pub fn buffalo_l_paths() -> Result<(PathBuf, PathBuf)> {
-    let client = hf_hub::HFClientSync::new().context("init HF Hub client")?;
+    let client = crate::hub::client()?;
     let repo = client.model(REPO_OWNER, REPO_NAME);
     let det = repo
         .download_file()
