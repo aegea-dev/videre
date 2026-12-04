@@ -1,4 +1,4 @@
-import { expect, preferListView, test } from "../support/gallery";
+import { expect, preferListView, stubClipboard, test } from "../support/gallery";
 
 // The sorted library has three distinct files, so three items to select.
 test.beforeEach(async ({ sortedGallery }) => {
@@ -69,7 +69,10 @@ test("People singletons select through the shared bar, with Shift ranges", async
 });
 
 test("the bar's actions mark, tag and copy the selection", async ({ page, sortedGallery }) => {
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  // About thirty actions in one test: 19 s in Chromium and 30 s in Firefox
+  // in the Linux container, which is the default timeout.
+  test.slow();
+  const copied = await stubClipboard(page);
   await page.goto(sortedGallery.baseURL);
   await page.locator(".gallery-toolbar .select-toggle").first().click();
   const cards = page.locator("#gallery .card[data-hash]");
@@ -153,8 +156,7 @@ test("the bar's actions mark, tag and copy the selection", async ({ page, sorted
   await bar.locator('[data-sel-act="copy"]').click();
   await expect(page.locator("#sel-toast")).toHaveText("Copied 2 path(s)");
   await expect(bar.locator('.sel-pop[data-pop="more"]')).toBeHidden();
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied.split("\n")).toHaveLength(2);
+  await expect.poll(async () => (await copied()).split("\n")).toHaveLength(2);
 
   // The result is a toast, not bar content: the bar keeps its width.
   const width = (await bar.boundingBox())!.width;
