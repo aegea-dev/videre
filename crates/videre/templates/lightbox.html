@@ -14,7 +14,10 @@
     <video id="lb-live-vid" muted playsinline preload="none" hidden></video>
     <button type="button" class="lb-live" id="lb-live" aria-label="Play the Live Photo" title="Live Photo: hover to play, click for sound" hidden>LIVE</button>
     <video id="lb-vid" src="" controls autoplay style="display:none"></video>
-    <p class="lb-unplayable" id="lb-unplayable" hidden>This browser cannot play this video's format. <a href="" download>Download the original</a> to play it in another app.</p>
+    <div class="lb-unplayable" id="lb-unplayable" hidden>
+      <p class="lb-unplayable-why"></p>
+      <p class="lb-unplayable-actions"><a class="lb-unplayable-save" href="" download>Save the original</a><button type="button" class="lb-unplayable-open" hidden>Open in video player</button></p>
+    </div>
     <div class="lb-meta" id="lbMeta"></div>
   </div>
   <button type="button" class="lb-nav lb-next" id="lb-next" aria-label="Next" onclick="event.stopPropagation();lbStep(1)" hidden>&#8250;</button>

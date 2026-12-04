@@ -63,9 +63,15 @@ th.preview-th{width:130px}
 .lightbox img,.lightbox video{min-height:44px}
 .lightbox img,.lightbox video{max-width:90vw;max-height:74vh;object-fit:contain}
 /* In place of a video the browser cannot decode (see openLb). */
-.lb-unplayable{margin:0;padding:56px 24px 24px;align-self:stretch;box-sizing:border-box;max-width:min(440px,90vw);background:#18181b;text-align:center;color:#e5e7eb;line-height:1.5}
+.lb-unplayable{margin:0;padding:16px 24px;align-self:stretch;box-sizing:border-box;max-width:min(440px,90vw);background:#18181b;text-align:center;color:#e5e7eb;line-height:1.5}
+.lb-unplayable p{margin:0 0 10px}
+.lb-unplayable p:last-child{margin:0}
+.lb-unplayable-actions{display:flex;gap:16px;justify-content:center;align-items:center;flex-wrap:wrap}
 .lb-unplayable a{color:#93c5fd;text-decoration:none}
 .lb-unplayable a:hover{text-decoration:underline}
+.lb-unplayable-open{font:inherit;color:#18181b;background:#e5e7eb;border:0;border-radius:6px;padding:4px 12px;cursor:pointer}
+.lb-unplayable-open:disabled{opacity:.6;cursor:default}
+.vthumb-failed{cursor:pointer;line-height:1.4;padding:24px 8px;min-width:80px}
 /* Click/scroll to zoom the photo; drag to pan. While zoomed the stage grows to
    a large viewport and the metadata bar hides, so there is room to pan the
    full-resolution image, which is loaded on the first zoom. */

@@ -204,16 +204,27 @@ function buildPreview(f){
       return wrap+
         '<img src="'+escA(poster)+'" class="thumb" loading="lazy" '+
         'data-lb-url="'+escA(url)+'" data-lb-type="video" data-lb-meta="'+metaAttr+'" '+
-        'onerror="this.parentElement.outerHTML=\'<span class=no-prev>no preview</span>\'">'+
+        'onerror="videoTileFailed(this)">'+
         badge+'</span>';
     }
     return wrap+
       '<video src="'+escA(url)+'" class="thumb" preload="metadata" muted playsinline '+
       'data-lb-url="'+escA(url)+'" data-lb-type="video" data-lb-meta="'+metaAttr+'" '+
-      'onerror="this.parentElement.outerHTML=\'<span class=no-prev>no preview</span>\'"></video>'+
+      'onerror="videoTileFailed(this)"></video>'+
       badge+'</span>';
   }
   return '<span class="no-prev">&mdash;</span>';
+}
+// A video tile whose poster (or inline player) fails still opens the
+// lightbox, which says what the browser cannot play and offers the file: a
+// Motion JPEG clip on Linux has no poster, and collapsing its tile to plain
+// text left no way to reach it.
+function videoTileFailed(el){
+  var span=document.createElement('span');
+  span.className='no-prev vthumb-failed';
+  span.textContent='no preview';
+  ['lbUrl','lbType','lbMeta'].forEach(function(k){ if(el.dataset[k]!=null)span.dataset[k]=el.dataset[k]; });
+  el.replaceWith(span);
 }
 function buildRow(f,isKeep){
   var review=isKeep===null;
@@ -550,7 +561,7 @@ function openLb(url,type,metaJson){
     var b=document.getElementById(id);
     if(b){ b.hidden=!canRotate; b.disabled=false; }
   });
-  lbCurrent = { hash: meta&&meta.hash, url: url };
+  lbCurrent = { hash: meta&&meta.hash, url: url, video: type==='video' };
   var sim=document.getElementById('lb-similar');
   if(sim)sim.hidden=!(lbCurrent.hash&&similarAvailable());
   setupSaveShare(meta);
@@ -559,19 +570,19 @@ function openLb(url,type,metaJson){
   lbz={scale:1,x:0,y:0,full:false};
   img.style.transform='';
   var stage0=img.closest('.lb-stage'); if(stage0)stage0.classList.remove('zooming');
-  var unplayable=document.getElementById('lb-unplayable');
-  unplayable.hidden=true;
+  resetUnplayable();
   if(type==='video'){
-    img.style.display='none';vid.style.display='block';
-    // A browser plays few formats: a Motion JPEG or ProRes .mov fails to
-    // load, and the player would sit there dead. Say so, and offer the file.
-    vid.onerror=function(){
-      vid.style.display='none';
-      var a=unplayable.querySelector('a');
-      a.href=url;
-      a.setAttribute('download',(meta&&meta.name)||'');
-      unplayable.hidden=false;
-    };
+    img.style.display='none';img.onerror=null;img.removeAttribute('src');
+    vid.style.display='block';
+    // The tile's poster shows until the first frame, and stays as the picture
+    // of a clip the browser cannot show (markUnplayable).
+    var poster=lbPosterUrl(meta);
+    if(poster)vid.poster=poster;
+    // A browser decodes few formats, and which ones differs by browser: one
+    // fails to load (Motion JPEG), another plays the sound with no picture
+    // (HEVC in Chromium on Linux). Either way, stop it and say why.
+    vid.onerror=function(){ markUnplayable(meta,url); };
+    vid.onloadedmetadata=function(){ if(vid.videoWidth===0)markUnplayable(meta,url); };
     vid.src=url;
     // The failure is reported by the error event; a rejected play() is that
     // same failure (or a blocked autoplay), not something to throw.
@@ -580,11 +591,71 @@ function openLb(url,type,metaJson){
     // Stop any video that was playing, so stepping from a clip to a photo does
     // not leave audio running behind the hidden <video>. Emptying src fires an
     // error of its own, which is not this item's.
-    vid.onerror=null;
-    vid.pause();vid.src='';
+    stopLbVideo(vid);
+    img.onerror=null;
     vid.style.display='none';img.style.display='block';img.src=url;
   }
   document.getElementById('lb').classList.add('on');
+}
+// ---- A video the browser cannot play -----------------------------------------
+// The poster stays, the player goes, and the notice names the format (from the
+// codec scan stored) with the ways out: Save, and on a live server Open in
+// video player, which hands the library file to the desktop's own player.
+function stopLbVideo(vid){
+  vid.onerror=null;vid.onloadedmetadata=null;
+  vid.pause();vid.src='';vid.removeAttribute('poster');
+}
+// Only a live server has the sized route, and only where videre extracts
+// frames.
+function lbPosterUrl(meta){
+  var live=typeof LIVE_SERVER!=='undefined'&&LIVE_SERVER;
+  var frames=typeof VIDEO_POSTERS!=='undefined'&&VIDEO_POSTERS;
+  return live&&frames&&meta&&meta.hash?rawUrl({hash:meta.hash},480):'';
+}
+function resetUnplayable(){
+  var box=document.getElementById('lb-unplayable');
+  box.hidden=true;
+  box.querySelector('.lb-unplayable-why').textContent='';
+  var open=box.querySelector('.lb-unplayable-open');
+  open.hidden=true;open.disabled=false;open.textContent='Open in video player';open.onclick=null;
+}
+function unplayableReason(codecName){
+  if(!codecName)return "This browser can't play this video's format.";
+  var why="This browser can't play "+codecName+' video.';
+  // The one case measured: Firefox decodes the HEVC Chromium cannot.
+  return codecName==='HEVC'?why+' Firefox and your video player can.':why;
+}
+function markUnplayable(meta,url){
+  var vid=document.getElementById('lb-vid');
+  stopLbVideo(vid);
+  vid.style.display='none';
+  var poster=lbPosterUrl(meta);
+  if(poster){
+    var img=document.getElementById('lb-img');
+    img.onerror=function(){ img.style.display='none'; };
+    img.src=poster;img.style.display='block';
+  }
+  var box=document.getElementById('lb-unplayable');
+  var why=box.querySelector('.lb-unplayable-why');
+  why.textContent=unplayableReason(null);
+  var live=typeof LIVE_SERVER!=='undefined'&&LIVE_SERVER&&meta&&meta.hash;
+  var save=box.querySelector('.lb-unplayable-save');
+  save.href=live?originalUrl(meta.hash):url;
+  save.setAttribute('download',(meta&&meta.name)||'');
+  box.hidden=false;
+  if(!live)return;
+  var hash=meta.hash,api='/api/files/'+encodeURIComponent(hash)+'/open';
+  fetch(api).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+    if(d&&lbCurrent&&lbCurrent.hash===hash)why.textContent=unplayableReason(d.codec_name);
+  }).catch(function(){});
+  var open=box.querySelector('.lb-unplayable-open');
+  open.hidden=false;
+  open.onclick=function(){
+    open.disabled=true;
+    fetch(api,{method:'POST',headers:{'content-type':'application/json'},body:'{}'})
+      .then(function(r){ if(!r.ok)throw new Error('HTTP '+r.status); open.textContent='Opened'; })
+      .catch(function(){ open.textContent='Could not open it'; open.disabled=false; });
+  };
 }
 // ---- Save and Share ---------------------------------------------------------
 // Both hand over the file as stored (`raw?original=1`): a HEIC stays a HEIC.
@@ -630,10 +701,9 @@ function lbShare(){
 }
 function closeLb(){
   var vid=document.getElementById('lb-vid');
-  vid.onerror=null;
-  vid.pause();vid.src='';
+  stopLbVideo(vid);
   setupLive(null);
-  document.getElementById('lb-unplayable').hidden=true;
+  resetUnplayable();
   lbz={scale:1,x:0,y:0,full:false};
   var ci=document.getElementById('lb-img');
   ci.style.transform='';
@@ -825,7 +895,8 @@ function lbClampPan(){
 function lbZoomAt(scale,cx,cy){
   scale=Math.max(LB_MIN_ZOOM,Math.min(LB_MAX_ZOOM,scale));
   var img=lbImg();
-  if(img.style.display==='none')return; // videos do not zoom
+  // Videos do not zoom, not even the poster of one the browser cannot play.
+  if(img.style.display==='none'||(lbCurrent&&lbCurrent.video))return;
   var s0=lbz.scale;
   if(scale===s0)return;
   if(scale>1)lbLoadFull();
