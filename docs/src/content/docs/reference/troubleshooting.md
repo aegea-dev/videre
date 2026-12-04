@@ -22,6 +22,7 @@ there:
 |---|---|---|
 | `~/.cargo/bin/videre` | `cargo install` or `make install` | `cargo uninstall videre` |
 | `/opt/homebrew/bin/videre` | Homebrew | `brew uninstall videre` |
+| `/usr/bin/videre` | The [Debian package](/start/install/#debian-and-ubuntu) | `sudo apt remove videre` |
 | `~/.local/bin/videre` | The [install script](/start/install/) | `curl -fsSL https://videre.sh/install \| sh -s -- --uninstall` |
 
 To list every copy at once:

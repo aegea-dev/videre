@@ -152,6 +152,30 @@ jobs:
           cargo about --version
           make licenses TARGET=${{ matrix.target }}
 
+      # The same binary, completions and notices as the archive, packaged for
+      # apt. Metadata is [package.metadata.deb] in crates/videre/Cargo.toml.
+      # The name drops cargo-deb's "-1" revision so it reads like the other
+      # assets; the smoke job installs it on clean Debian and Ubuntu.
+      - name: Build the Debian package
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eux
+          cargo install --locked cargo-deb@3.8.0
+          case "${{ matrix.target }}" in
+            x86_64-*) arch=amd64 ;;
+            aarch64-*) arch=arm64 ;;
+          esac
+          deb="videre_${GITHUB_REF_NAME#v}_${arch}.deb"
+          cargo deb -p videre --no-build --no-strip \
+            --target ${{ matrix.target }} --output "$deb"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+          sha256sum "$deb" > "${deb%.deb}.sha256"
+          gh release upload "$GITHUB_REF_NAME" "$deb" "${deb%.deb}.sha256" --clobber
+
       - uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
         with:
           bin: videre
@@ -244,14 +268,40 @@ jobs:
           test ! -e crates/videre/tests/fixtures/.videre
 
       # The runner is newer than the glibc floor, so prove the binary starts
-      # on the oldest distributions it promises to run on.
+      # on the oldest distributions it promises to run on, and that the .deb
+      # installs there with nothing else: apt has to pull in every library
+      # and ca-certificates from the Depends line, and remove leaves no
+      # binary or completion behind.
       - name: Run it on the oldest supported distributions
         if: runner.os == 'Linux'
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eux
+          case "${{ matrix.target }}" in
+            x86_64-*) arch=amd64 ;;
+            aarch64-*) arch=arm64 ;;
+          esac
+          gh release download "$GITHUB_REF_NAME" \
+            --pattern "videre_${GITHUB_REF_NAME#v}_${arch}.deb" --output videre.deb
           for image in debian:13 ubuntu:24.04; do
             docker run --rm -v "$PWD:/w:ro" "$image" /w/videre --version
+            docker run --rm -v "$PWD:/w:ro" "$image" bash -euxc '
+              apt-get update -qq
+              apt-get install -y -qq /w/videre.deb
+              dpkg -s ca-certificates | grep -q "install ok installed"
+              test "$(command -v videre)" = /usr/bin/videre
+              videre --version
+              library=$(mktemp -d)
+              cp /w/crates/videre/tests/fixtures/*.jpg "$library/"
+              (cd "$library" && videre scan --silent)
+              videre --library "$library" stats
+              apt-get remove -y -qq videre
+              test ! -e /usr/bin/videre
+              test ! -e /usr/share/bash-completion/completions/videre
+              test ! -e /usr/share/zsh/vendor-completions/_videre
+              test ! -e /usr/share/fish/vendor_completions.d/videre.fish'
           done
 
   # The gate. Only a release whose artifacts have been downloaded onto a clean
