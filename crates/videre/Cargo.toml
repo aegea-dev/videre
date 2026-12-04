@@ -13,6 +13,32 @@ categories = ["command-line-utilities", "multimedia::images"]
 # needs; keeping them out of the published tarball keeps `cargo install` lean.
 exclude = ["tests/fixtures/*"]
 
+# The .deb the release workflow builds with cargo-deb from the binary it has
+# already built and checked (`cargo deb --no-build`). Paths are relative to
+# this crate; the completions and THIRD_PARTY_LICENSES.md are written to the
+# workspace root by that workflow, and `--target T` reads the binary from
+# target/T/release/. The depends are written out, not detected: the binary
+# links glibc 2.39 (the floor release.yml checks), GCC 13's libstdc++ and
+# libgcc, and hf-hub needs the system CA store to download models.
+[package.metadata.deb]
+maintainer = "Erhan Gundogan <erhan.gundogan@gmail.com>"
+copyright = "Erhan Gundogan"
+section = "graphics"
+priority = "optional"
+depends = "libc6 (>= 2.39), libstdc++6 (>= 13), libgcc-s1, ca-certificates"
+extended-description = """\
+Duplicate detection, semantic search and face recognition for a local photo \
+and video library, around one SQLite database. Everything runs on your \
+machine."""
+assets = [
+    ["target/release/videre", "usr/bin/", "755"],
+    ["../../videre.bash", "usr/share/bash-completion/completions/videre", "644"],
+    ["../../videre.zsh", "usr/share/zsh/vendor-completions/_videre", "644"],
+    ["../../videre.fish", "usr/share/fish/vendor_completions.d/videre.fish", "644"],
+    ["../../LICENSE", "usr/share/doc/videre/", "644"],
+    ["../../THIRD_PARTY_LICENSES.md", "usr/share/doc/videre/", "644"],
+]
+
 [lib]
 name = "videre"
 path = "src/lib.rs"

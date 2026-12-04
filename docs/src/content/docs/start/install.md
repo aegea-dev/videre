@@ -1,6 +1,6 @@
 ---
 title: Install
-description: Install videre with Homebrew, a prebuilt binary, or from source.
+description: Install videre with the install script, Homebrew, a Debian package, a prebuilt binary, or from source.
 sidebar:
   order: 1
 ---
@@ -90,6 +90,25 @@ installed.
 ```bash
 brew install aegea-dev/tap/videre
 ```
+
+## Debian and Ubuntu
+
+Debian 13, Ubuntu 24.04 and newer, on x86_64 and ARM64. Download the `.deb` for
+your machine from the [latest release](https://github.com/aegea-dev/videre/releases/latest)
+(`videre_<version>_amd64.deb` or `videre_<version>_arm64.deb`) and install it
+with apt, which pulls in what it needs, `ca-certificates` included:
+
+```bash
+sudo apt install ./videre_*_amd64.deb
+```
+
+It puts `videre` in `/usr/bin` and its completions where bash, zsh and fish
+already look, so zsh completes too with no extra step. To upgrade, install the
+newer `.deb` the same way; to remove it, `sudo apt remove videre`. Your library
+and the downloaded models are left in place.
+
+There is no apt repository yet, so `apt upgrade` does not see new releases.
+The [install script](#install-script) works on these systems too.
 
 ## Prebuilt binary
 
