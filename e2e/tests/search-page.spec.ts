@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, openLibraryDb, preferListView, test, type GallerySession } from "../support/gallery";
+import { applyFilter, expect, openLibraryDb, preferListView, test, type GallerySession } from "../support/gallery";
 
 // The search library stores vectors for çiçek (the example), bahçe (close to
 // it) and deniz (far), so Similar ranks for real without a model. A text
@@ -143,9 +143,7 @@ test("a filter typed on a Similar page keeps its example", async ({ page, search
   await page.goto(`${searchGallery.baseURL}/search?like=${hash}`);
   await expect(page.locator("#search-head")).toContainText("Similar to çiçek.jpg");
 
-  const input = page.locator("#nav-search");
-  await input.fill("type:image");
-  await input.press("Enter");
+  await applyFilter(page, "type:image");
   await expect(page).toHaveURL(`${searchGallery.baseURL}/search?like=${hash}&q=type%3Aimage`);
   await expect(page.locator("#search-head")).toContainText("Similar to çiçek.jpg");
 });

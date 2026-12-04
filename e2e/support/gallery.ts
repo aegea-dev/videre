@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, type ChildProcess } from "node:child_process";
-import { expect, test as base } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const FIXTURES = join(REPO_ROOT, "crates/videre/tests/fixtures");
@@ -333,6 +333,42 @@ export function seedTrips(root: string): void {
   put(112, "mp4", "2020-03-12T11:40:00", null, null);
   put(113, "jpg", null, null, null);
   db.close();
+}
+
+// Replaces navigator.clipboard.writeText before the page loads and returns a
+// reader for the last text written. Granting clipboard permissions and reading
+// the real clipboard works in Chromium only: Firefox has no such permissions
+// and refuses the grant. What a copy button owes the user is the text it hands
+// to the clipboard, which this checks in every browser.
+export async function stubClipboard(page: Page): Promise<() => Promise<string>> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __copied: string };
+    w.__copied = "";
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: (text: string) => {
+          w.__copied = text;
+          return Promise.resolve();
+        }
+      }
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { __copied: string }).__copied);
+}
+
+// Types a keyed filter such as "type:image" into the nav box and applies it
+// as a person does. Suggestions open about 120 ms after typing with the first
+// one highlighted, and Enter on them composes a chip; the next Enter applies.
+// Pressing Enter once only works when it beats the suggestions, which held in
+// Chromium and lost in Firefox, so wait for them and press it twice.
+export async function applyFilter(page: Page, filter: string): Promise<void> {
+  const input = page.locator("#nav-search");
+  await input.fill(filter);
+  await expect(page.locator("#qbox-suggest [role=option]").first()).toBeVisible();
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+  await input.press("Enter");
 }
 
 export async function preferListView(session: GallerySession): Promise<void> {
