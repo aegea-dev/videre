@@ -89,13 +89,66 @@ around. Apple Silicon Macs are fully supported."
 		;;
 	Linux)
 		case "$arch" in
-		x86_64 | amd64) printf 'x86_64-unknown-linux-gnu\n' ;;
-		aarch64 | arm64) printf 'aarch64-unknown-linux-gnu\n' ;;
+		x86_64 | amd64) linux_target="x86_64-unknown-linux-gnu" ;;
+		aarch64 | arm64) linux_target="aarch64-unknown-linux-gnu" ;;
 		*) err "unsupported architecture on Linux: $arch (videre publishes x86_64 and aarch64)" ;;
 		esac
+		check_linux_runtime "$linux_target"
+		printf '%s\n' "$linux_target"
 		;;
 	*)
 		err "unsupported operating system: $os (videre publishes macOS and Linux binaries only)"
+		;;
+	esac
+}
+
+# The release workflow refuses a Linux binary that needs a glibc newer than
+# 2.39 ("Check the glibc floor" in release.yml), so that is the floor here.
+GLIBC_FLOOR_MINOR=39
+
+LINUX_SUPPORTED="videre's Linux binaries need glibc 2.39 or newer: Debian 13,
+Ubuntu 24.04, Fedora 40, Arch Linux, or newer.
+See https://docs.videre.sh/reference/platforms/"
+
+# Refuses a Linux machine the binary cannot start on, before anything is
+# downloaded: it would otherwise install and then fail with a loader error or
+# "Illegal instruction". Anything it cannot read (no ldd, no getconf, no
+# /proc/cpuinfo) proceeds, as before these checks.
+check_linux_runtime() {
+	# $1 target triple
+	if ldd --version 2>&1 | grep -qi musl; then
+		err "this system uses musl (Alpine or similar), which videre does not support yet.
+
+$LINUX_SUPPORTED"
+	fi
+
+	glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}' || true)"
+	case "$glibc" in
+	[0-9]*.[0-9]*)
+		major="${glibc%%.*}"
+		minor="${glibc#*.}"
+		minor="${minor%%.*}"
+		if [ "$major" -lt 2 ] ||
+			{ [ "$major" -eq 2 ] && [ "$minor" -lt "$GLIBC_FLOOR_MINOR" ]; }; then
+			err "this system has glibc $glibc, which is too old for videre.
+
+$LINUX_SUPPORTED"
+		fi
+		;;
+	esac
+
+	case "$1" in
+	x86_64-*)
+		# Not a choice of ours: a dependency's code needs AVX, and without
+		# it even --version dies with "Illegal instruction". The override
+		# exists only so the test suite can supply a CPU; it is not a
+		# feature, and is not documented.
+		cpuinfo="${VIDERE_INSTALL_CPUINFO:-/proc/cpuinfo}"
+		if [ -r "$cpuinfo" ] && ! grep -m 1 '^flags' "$cpuinfo" | grep -qw avx; then
+			err "this CPU has no AVX, which videre's x86_64 binary needs.
+
+Intel and AMD CPUs have had it since 2011; a virtual machine may hide it."
+		fi
 		;;
 	esac
 }
@@ -205,7 +258,7 @@ published. Nothing has been installed."
 
 # ---------------------------------------------------------------- provenance
 
-# Answers "who owns this copy of videre": cargo, brew, or none.
+# Answers "who owns this copy of videre": cargo, brew, apt, or none.
 #
 # Shared by the shadowing warning and by --uninstall. One needs it to warn and
 # the other to refuse, and two implementations of the same question drift.
@@ -241,6 +294,12 @@ owner_of() {
 		fi
 	fi
 
+	# Installed from the .deb.
+	if have dpkg && dpkg -S "$p" >/dev/null 2>&1; then
+		printf 'apt\n'
+		return
+	fi
+
 	printf 'none\n'
 }
 
@@ -248,6 +307,7 @@ remove_command_for() {
 	case "$1" in
 	cargo) printf 'cargo uninstall videre\n' ;;
 	brew) printf 'brew uninstall videre\n' ;;
+	apt) printf 'sudo apt remove videre\n' ;;
 	*) printf '\n' ;;
 	esac
 }

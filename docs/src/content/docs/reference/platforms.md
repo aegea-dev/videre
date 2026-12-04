@@ -31,6 +31,14 @@ On an older glibc the binary stops at once with a message such as
 the prebuilt ONNX Runtime library that face detection links needs a newer C++
 runtime than those distributions ship.
 
+The x86_64 binary also needs a CPU with AVX, which Intel and AMD CPUs have had
+since 2011. Without it even `videre --version` stops with "Illegal
+instruction"; a virtual machine can hide AVX from its guest.
+
+The [install script](/start/install/#install-script) checks all three before
+downloading anything: it refuses musl, a glibc older than 2.39, and an x86_64
+CPU without AVX, and says which one it found.
+
 ## Intel Macs are not supported
 
 The ONNX Runtime dependency ships no prebuilt binaries for
