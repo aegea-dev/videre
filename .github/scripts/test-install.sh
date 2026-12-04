@@ -141,6 +141,80 @@ else
 	ok "no binary is written on a refused platform"
 fi
 
+# glibc version, C library and CPU flags, through getconf and ldd shims and a
+# cpuinfo file, so the Linux refusals run on the macOS runner too.
+cat >"$WORK/shim/getconf" <<'SHIM'
+#!/bin/sh
+[ "$1" = GNU_LIBC_VERSION ] && [ -n "${FAKE_GLIBC:-}" ] && {
+	printf 'glibc %s\n' "$FAKE_GLIBC"
+	exit 0
+}
+exit 1
+SHIM
+cat >"$WORK/shim/ldd" <<'SHIM'
+#!/bin/sh
+[ -n "${FAKE_MUSL:-}" ] && {
+	printf 'musl libc (aarch64)\nVersion 1.2.5\n' >&2
+	exit 1
+}
+printf 'ldd (GNU libc) %s\n' "${FAKE_GLIBC:-2.41}"
+SHIM
+chmod +x "$WORK/shim/getconf" "$WORK/shim/ldd"
+printf 'processor\t: 0\nflags\t\t: fpu sse4_2 avx avx2 fma bmi1 bmi2 abm\n' >"$WORK/cpu-avx"
+printf 'processor\t: 0\nflags\t\t: fpu sse4_2 avx\n' >"$WORK/cpu-avxonly"
+printf 'processor\t: 0\nflags\t\t: fpu sse4_2 avxfake\n' >"$WORK/cpu-noavx"
+
+# $1 label, $2 text the output must contain, then env assignments. Asks for a
+# release that does not exist, so a machine that passes the checks stops at
+# the download, after printing the target, and nothing is ever installed.
+linux_case() {
+	label=$1
+	want=$2
+	shift 2
+	set +e
+	OUT="$(env FAKE_OS=Linux "$@" PATH="$WORK/shim:$PATH" \
+		sh "$INSTALLER" --version 99.0.0 --to "$WORK/never" 2>&1)"
+	STATUS=$?
+	set -e
+	if [ "$STATUS" -ne 0 ] && grep -qF "$want" <<<"$OUT" &&
+		[ ! -e "$WORK/never/videre" ]; then
+		ok "$label"
+	else
+		bad "$label" "$OUT"
+	fi
+}
+
+linux_case "musl is refused, and says so" "musl" \
+	FAKE_MUSL=1 FAKE_ARCH=aarch64
+linux_case "glibc 2.35 is refused, and names the version" "glibc 2.35" \
+	FAKE_GLIBC=2.35 FAKE_ARCH=aarch64
+linux_case "glibc 1.x is refused" "glibc 1.9" \
+	FAKE_GLIBC=1.9 FAKE_ARCH=aarch64
+linux_case "x86_64 without AVX is refused" "AVX" \
+	FAKE_GLIBC=2.41 FAKE_ARCH=x86_64 VIDERE_INSTALL_CPUINFO="$WORK/cpu-noavx"
+linux_case "glibc 2.39 with AVX passes the checks" \
+	"Installing videre v99.0.0 (x86_64-unknown-linux-gnu)" \
+	FAKE_GLIBC=2.39 FAKE_ARCH=x86_64 VIDERE_INSTALL_CPUINFO="$WORK/cpu-avx"
+linux_case "x86_64 with AVX only installs, and warns that faces will not run" \
+	"videre faces needs AVX2, FMA, BMI1, BMI2 and LZCNT; this CPU lacks: AVX2, FMA, BMI1, BMI2, LZCNT" \
+	FAKE_GLIBC=2.41 FAKE_ARCH=x86_64 VIDERE_INSTALL_CPUINFO="$WORK/cpu-avxonly"
+if grep -q "Installing videre v99.0.0" <<<"$OUT"; then
+	ok "the face-model warning does not stop the install"
+else
+	bad "the face-model warning does not stop the install" "$OUT"
+fi
+linux_case "x86_64 with every face-model feature gets no warning" \
+	"Installing videre v99.0.0 (x86_64-unknown-linux-gnu)" \
+	FAKE_GLIBC=2.41 FAKE_ARCH=x86_64 VIDERE_INSTALL_CPUINFO="$WORK/cpu-avx"
+if grep -q "videre faces needs" <<<"$OUT"; then
+	bad "a full CPU is not warned" "$OUT"
+else
+	ok "a full CPU is not warned"
+fi
+linux_case "glibc 2.41 on aarch64 needs no AVX" \
+	"Installing videre v99.0.0 (aarch64-unknown-linux-gnu)" \
+	FAKE_GLIBC=2.41 FAKE_ARCH=aarch64 VIDERE_INSTALL_CPUINFO="$WORK/cpu-noavx"
+
 # ------------------------------------------------------------------ verification
 
 printf '\nchecksum verification\n'
@@ -250,6 +324,33 @@ if [ "$STATUS" -ne 0 ] && [ -e "$BP/bin/videre" ] &&
 	ok "refuses a homebrew-owned binary, and it survives"
 else
 	bad "refuses a homebrew-owned binary, and it survives" "$OUT"
+fi
+
+# A binary from the .deb: dpkg owns it, so apt has to remove it.
+AP="$WORK/aptbin"
+mkdir -p "$AP" "$WORK/dpkgshim"
+cat >"$WORK/dpkgshim/dpkg" <<SHIM
+#!/bin/sh
+[ "\$1" = "-S" ] && [ "\$2" = "$AP/videre" ] && {
+	printf 'videre: %s\\n' "\$2"
+	exit 0
+}
+exit 1
+SHIM
+chmod +x "$WORK/dpkgshim/dpkg"
+printf '#!/bin/sh\necho "videre 0.1.0"\n' >"$AP/videre"
+chmod +x "$AP/videre"
+
+set +e
+OUT="$(PATH="$WORK/dpkgshim:$PATH" sh "$INSTALLER" --uninstall --to "$AP" 2>&1)"
+STATUS=$?
+set -e
+
+if [ "$STATUS" -ne 0 ] && [ -e "$AP/videre" ] &&
+	grep -q "sudo apt remove videre" <<<"$OUT"; then
+	ok "refuses a dpkg-owned binary, and it survives"
+else
+	bad "refuses a dpkg-owned binary, and it survives" "$OUT"
 fi
 
 # ------------------------------------------------------------------ result
