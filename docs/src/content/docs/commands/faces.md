@@ -342,6 +342,13 @@ message instead of one error per photo, is a disk-level *write* failure: a
 full disk, or a database gone read-only. Everything already committed is
 safe; re-run when the drive is healthy and it continues.
 
+**On x86_64 it needs a CPU with AVX2, FMA, BMI1, BMI2 and LZCNT** (Intel since
+2013, AMD since 2015). The ONNX Runtime library that detection runs on is
+built for them, and would crash without them, so on an older CPU (Intel Sandy
+Bridge and Ivy Bridge, AMD before 2015) `videre faces` stops before downloading
+the models and names what the CPU lacks. Scanning, embedding and search still
+work there. ARM64 and Apple Silicon are not affected.
+
 **Detection is not perfect.** Faces in profile, heavily shadowed, or very small
 are often missed entirely, and no amount of retuning brings them back, since
 tuning only affects grouping of faces that were already found. `--reset`
