@@ -160,7 +160,8 @@ cat >"$WORK/shim/ldd" <<'SHIM'
 printf 'ldd (GNU libc) %s\n' "${FAKE_GLIBC:-2.41}"
 SHIM
 chmod +x "$WORK/shim/getconf" "$WORK/shim/ldd"
-printf 'processor\t: 0\nflags\t\t: fpu sse4_2 avx avx2\n' >"$WORK/cpu-avx"
+printf 'processor\t: 0\nflags\t\t: fpu sse4_2 avx avx2 fma bmi1 bmi2 abm\n' >"$WORK/cpu-avx"
+printf 'processor\t: 0\nflags\t\t: fpu sse4_2 avx\n' >"$WORK/cpu-avxonly"
 printf 'processor\t: 0\nflags\t\t: fpu sse4_2 avxfake\n' >"$WORK/cpu-noavx"
 
 # $1 label, $2 text the output must contain, then env assignments. Asks for a
@@ -194,6 +195,22 @@ linux_case "x86_64 without AVX is refused" "AVX" \
 linux_case "glibc 2.39 with AVX passes the checks" \
 	"Installing videre v99.0.0 (x86_64-unknown-linux-gnu)" \
 	FAKE_GLIBC=2.39 FAKE_ARCH=x86_64 VIDERE_INSTALL_CPUINFO="$WORK/cpu-avx"
+linux_case "x86_64 with AVX only installs, and warns that faces will not run" \
+	"videre faces needs AVX2, FMA, BMI1, BMI2 and LZCNT; this CPU lacks: AVX2, FMA, BMI1, BMI2, LZCNT" \
+	FAKE_GLIBC=2.41 FAKE_ARCH=x86_64 VIDERE_INSTALL_CPUINFO="$WORK/cpu-avxonly"
+if grep -q "Installing videre v99.0.0" <<<"$OUT"; then
+	ok "the face-model warning does not stop the install"
+else
+	bad "the face-model warning does not stop the install" "$OUT"
+fi
+linux_case "x86_64 with every face-model feature gets no warning" \
+	"Installing videre v99.0.0 (x86_64-unknown-linux-gnu)" \
+	FAKE_GLIBC=2.41 FAKE_ARCH=x86_64 VIDERE_INSTALL_CPUINFO="$WORK/cpu-avx"
+if grep -q "videre faces needs" <<<"$OUT"; then
+	bad "a full CPU is not warned" "$OUT"
+else
+	ok "a full CPU is not warned"
+fi
 linux_case "glibc 2.41 on aarch64 needs no AVX" \
 	"Installing videre v99.0.0 (aarch64-unknown-linux-gnu)" \
 	FAKE_GLIBC=2.41 FAKE_ARCH=aarch64 VIDERE_INSTALL_CPUINFO="$WORK/cpu-noavx"

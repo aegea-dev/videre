@@ -144,10 +144,27 @@ $LINUX_SUPPORTED"
 		# exists only so the test suite can supply a CPU; it is not a
 		# feature, and is not documented.
 		cpuinfo="${VIDERE_INSTALL_CPUINFO:-/proc/cpuinfo}"
-		if [ -r "$cpuinfo" ] && ! grep -m 1 '^flags' "$cpuinfo" | grep -qw avx; then
+		[ -r "$cpuinfo" ] || return 0
+		flags="$(grep -m 1 '^flags' "$cpuinfo" || true)"
+		if ! printf '%s\n' "$flags" | grep -qw avx; then
 			err "this CPU has no AVX, which videre's x86_64 binary needs.
 
 Intel and AMD CPUs have had it since 2011; a virtual machine may hide it."
+		fi
+
+		# The prebuilt ONNX Runtime behind face recognition is compiled for
+		# AVX2 and more. Everything else runs, so warn rather than refuse;
+		# videre faces says the same when it is run. Linux lists LZCNT as abm.
+		lacks=""
+		for f in avx2:AVX2 fma:FMA bmi1:BMI1 bmi2:BMI2 abm:LZCNT; do
+			if ! printf '%s\n' "$flags" | grep -qw "${f%%:*}"; then
+				lacks="${lacks:+$lacks, }${f#*:}"
+			fi
+		done
+		if [ -n "$lacks" ]; then
+			warn "videre faces needs AVX2, FMA, BMI1, BMI2 and LZCNT; this CPU lacks: $lacks.
+
+Face recognition will not run here. Scanning, embedding and search will."
 		fi
 		;;
 	esac

@@ -35,9 +35,17 @@ The x86_64 binary also needs a CPU with AVX, which Intel and AMD CPUs have had
 since 2011. Without it even `videre --version` stops with "Illegal
 instruction"; a virtual machine can hide AVX from its guest.
 
-The [install script](/start/install/#install-script) checks all three before
+[Face recognition](/commands/faces/) needs more on x86_64: AVX2, FMA, BMI1, BMI2
+and LZCNT (Intel since 2013, AMD since 2015), because the ONNX Runtime library
+it runs on is built for them. Without them `videre faces` stops and names what
+is missing; everything else works. Atom-class chips and many Celeron and
+Pentium models, common in NAS boxes and mini PCs, have no AVX at all, so videre
+does not run on them.
+
+The [install script](/start/install/#install-script) checks all of this before
 downloading anything: it refuses musl, a glibc older than 2.39, and an x86_64
-CPU without AVX, and says which one it found.
+CPU without AVX, and says which one it found. On a CPU that has AVX but not the
+rest, it installs and warns that `videre faces` will not run.
 
 ## Intel Macs are not supported
 
