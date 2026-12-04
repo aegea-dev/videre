@@ -225,6 +225,9 @@ fn run_face_pipeline_impl(
         });
     }
 
+    // Before the download: a CPU that cannot run the models should not
+    // fetch 200 MB of them first.
+    face_models::require_supported_cpu()?;
     let (det_path, rec_path) = anyhow::Context::context(
         face_models::buffalo_l_paths(),
         videre_core::error_kind::ErrorKind::ModelUnavailable,

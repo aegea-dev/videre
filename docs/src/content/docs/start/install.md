@@ -18,6 +18,11 @@ against the `.sha256` published with that release before unpacking it**, and
 puts the binary in `~/.local/bin`. If that directory is not on your `PATH` it
 prints the line to add. It never edits your shell profile.
 
+On Linux it first checks that the binary can run there, and stops with the
+reason, installing nothing, on a musl system such as Alpine, on glibc older than
+2.39, or on an x86_64 CPU without AVX. See
+[platform support](/reference/platforms/#linux-distributions).
+
 | Option | |
 |---|---|
 | `--version X.Y.Z` | Install a specific release rather than the latest |
@@ -78,7 +83,8 @@ both paths with their sizes so you can remove them yourself if you want to:
 - `~/.cache/huggingface/` holds the models, and is shared with any other tool
   that uses the Hugging Face cache.
 
-If the `videre` it finds was installed by Homebrew or `cargo`, the script
+If the `videre` it finds was installed by Homebrew, `cargo` or a Debian
+package, the script
 refuses to delete it and tells you the right command instead. Removing a
 package manager's file behind its back leaves it believing videre is still
 installed.

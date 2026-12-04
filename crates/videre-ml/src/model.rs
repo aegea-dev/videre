@@ -188,7 +188,7 @@ impl Embedder {
     }
 
     fn fetch_and_build(device: Device, model_id: &str) -> Result<Self> {
-        let client = hf_hub::HFClientSync::new().context("init HF Hub client")?;
+        let client = crate::hub::client()?;
         if model_id != MODEL_ID {
             tracing::info!("Using model {model_id} at {}px.", image_size_for(model_id));
         }
