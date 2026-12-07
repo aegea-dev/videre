@@ -26,7 +26,7 @@ half = "~2.7.1"
 anyhow = "~1.0.104"
 tracing = "~0.1.44"
 serde = { version = "~1.0.229", features = ["derive"] }
-serde_json = "~1.0.151"
+serde_json = "~1.0.157"
 tokenizers = { version = "~0.20.4", default-features = false, features = ["onig", "esaxx_fast"] }
 ndarray = "~0.17.2"
 # Pinned exactly: a prerelease requirement accepts every later rc, and ort's
