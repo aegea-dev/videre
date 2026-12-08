@@ -1,4 +1,4 @@
-import { expect, seedPlace, test } from "../support/gallery";
+import { expect, seedPlace, stubClipboard, test } from "../support/gallery";
 
 test("the x in the query box clears the words and every filter", async ({ page, gallery }) => {
   await page.goto(`${gallery.baseURL}/?q=${encodeURIComponent("type:image ext:jpg")}`);
@@ -18,15 +18,15 @@ test("the x in the query box clears the words and every filter", async ({ page, 
   await expect(box.locator("input")).toHaveValue("");
 });
 
-test("the lightbox copies the file name", async ({ page, context, gallery }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("the lightbox copies the file name", async ({ page, gallery }) => {
+  const copied = await stubClipboard(page);
   await page.goto(gallery.baseURL);
   await page.locator("#gallery [data-lb-url]").first().click();
   const name = await page.locator("#lbMeta .lb-fname span").textContent();
   const copy = page.locator("#lbMeta .lb-copy");
   await copy.click();
   await expect(copy).toHaveAttribute("title", "Copied");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(name);
+  await expect.poll(copied).toBe(name);
 });
 
 test("Select sits at the right end of every toolbar, and turning it on moves nothing", async ({

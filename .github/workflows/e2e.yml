@@ -14,29 +14,39 @@ permissions:
   contents: read
 
 jobs:
-  chromium:
-    name: Chromium
+  # One job: the Playwright config runs every test in both browsers.
+  gallery:
+    name: Chromium and Firefox
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # Nothing later in the job pushes or fetches with this token.
           persist-credentials: false
 
+      # The Yarn steps run inside e2e/: Corepack reads the pinned Yarn from
+      # the package.json in the working directory, and the repository root
+      # has none. Started from the root with --cwd, every step ran Yarn 1,
+      # which parsed --with-deps as its own option and swallowed the next
+      # word, so `install --with-deps chromium firefox` installed Firefox
+      # alone and no system dependencies.
       - name: Enable Corepack and install Yarn dependencies
+        working-directory: e2e
         run: |
           corepack enable
-          yarn --cwd e2e install --immutable
+          yarn install --immutable
 
-      - name: Install Chromium
-        run: yarn --cwd e2e exec playwright install --with-deps chromium
+      - name: Install Chromium and Firefox
+        working-directory: e2e
+        run: yarn playwright install --with-deps chromium firefox
 
       - name: Build the debug binary
         run: make build-dev
 
       - name: Run the gallery browser suite
-        run: yarn --cwd e2e test
+        working-directory: e2e
+        run: yarn test
 
       - name: Upload Playwright artifacts
         if: always()
