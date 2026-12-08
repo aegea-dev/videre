@@ -326,6 +326,34 @@ curl -X POST \
 { "orientation": 6 }
 ```
 
+### `GET /api/files/{hash}/open`
+
+The file's video codec as `scan` stored it, and its display name, which the
+lightbox uses to say which format the browser cannot play. Both are `null` for
+a file with no codec recorded; an unknown hash returns `404`.
+
+```bash
+curl "http://127.0.0.1:7878/api/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/open"
+```
+
+```json
+{ "codec": "hvc1", "codec_name": "HEVC" }
+```
+
+### `POST /api/files/{hash}/open`
+
+Opens the library file in the computer's default app for it (`open` on macOS,
+`xdg-open` on Linux) and returns `204 No Content`. The lightbox offers it for a
+video the browser cannot decode. It is the one route that starts a program, so
+it takes only what a page on another site cannot send: the body must be JSON
+(`415` otherwise) and the `Host` must be `127.0.0.1`, `localhost` or `[::1]`
+(`403` otherwise). An unknown hash returns `404`.
+
+```bash
+curl -X POST -H 'content-type: application/json' -d '{}' \
+  "http://127.0.0.1:7878/api/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/open"
+```
+
 ## Selections
 
 The selection bar's writes. Each takes `hashes`, 1 to 10,000 content hashes
@@ -1185,6 +1213,8 @@ content-length: 0
 | `PATCH /api/files/{hash}` | Update marks on one file |
 | `GET /api/files/{hash}/raw` | Serve bytes for one library file |
 | `POST /api/files/{hash}/rotate` | Rotate one photo 90 degrees clockwise (EXIF) |
+| `GET /api/files/{hash}/open` | The video codec of one file, by name |
+| `POST /api/files/{hash}/open` | Open one file in the computer's default app |
 | `POST /api/files/marks` | Set marks on a selection |
 | `POST /api/files/tags` | Add or remove tags on a selection |
 | `GET /api/tags` | List the library's tags with counts |

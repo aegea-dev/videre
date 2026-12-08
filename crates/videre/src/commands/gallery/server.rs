@@ -4087,6 +4087,154 @@ async fn handle_rotate_file(
     }
 }
 
+/// The display name of a video codec as `scan` stores it (the sample
+/// entry's fourcc in `file_hashes.codec`), for the lightbox's message when
+/// the browser cannot decode it.
+fn codec_name(fourcc: &str) -> Option<&'static str> {
+    Some(match fourcc {
+        "avc1" | "avc3" => "H.264",
+        "hvc1" | "hev1" => "HEVC",
+        "dvh1" | "dvhe" | "dmb1" => "Dolby Vision",
+        "jpeg" | "mjpa" | "mjpb" => "Motion JPEG",
+        "ap4h" | "apch" | "apcn" | "apcs" | "apco" => "ProRes",
+        "vp09" => "VP9",
+        "av01" => "AV1",
+        _ => return None,
+    })
+}
+
+/// Refuses a request whose `Host` is not the loopback address the gallery
+/// binds. The server listens on 127.0.0.1 only, but a page on another site
+/// can still reach it through a DNS name it points at 127.0.0.1 (DNS
+/// rebinding), and such a request carries that name as its Host.
+fn local_request(headers: &axum::http::HeaderMap) -> Result<(), StatusCode> {
+    let host = headers
+        .get(axum::http::header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(""),
+        None => host.rsplit_once(':').map_or(host, |(name, _)| name),
+    };
+    match name {
+        "127.0.0.1" | "localhost" | "::1" => Ok(()),
+        _ => Err(StatusCode::FORBIDDEN),
+    }
+}
+
+/// The one way the gallery hands a library file to the desktop: the
+/// platform's opener (`open` on macOS, `xdg-open` on Linux). Tests record
+/// the path instead, so no player starts.
+#[cfg(not(test))]
+fn open_in_player(path: &std::path::Path) -> std::io::Result<()> {
+    open::that_detached(path)
+}
+
+#[cfg(test)]
+static OPENED_IN_TESTS: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn open_in_player(path: &std::path::Path) -> std::io::Result<()> {
+    OPENED_IN_TESTS
+        .lock()
+        .expect("the test opener lock")
+        .push(path.to_path_buf());
+    Ok(())
+}
+
+#[cfg(test)]
+fn opened() -> Vec<std::path::PathBuf> {
+    OPENED_IN_TESTS
+        .lock()
+        .expect("the test opener lock")
+        .clone()
+}
+
+fn stored_video(state: &AppState, hash: &str) -> anyhow::Result<Option<(String, Option<String>)>> {
+    let conn = state
+        .conn
+        .lock()
+        .map_err(|_| anyhow::anyhow!("the database connection lock is poisoned"))?;
+    Ok(conn
+        .query_row(
+            "SELECT path, codec FROM file_hashes WHERE hash = ?1 LIMIT 1",
+            [hash],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
+        )
+        .optional()?)
+}
+
+/// `GET /api/files/{hash}/open`: the file's video codec as stored, and its
+/// display name when known, for the lightbox to say what the browser cannot
+/// play. Both are null for a file with no codec recorded.
+async fn handle_video_info(
+    axum::extract::Path(hash): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> Response {
+    if let Err(status) = local_request(&headers) {
+        return status.into_response();
+    }
+    let result = tokio::task::spawn_blocking(move || -> Result<_, StatusCode> {
+        let _guard = guard_operation(&state)?;
+        stored_video(&state, &hash).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    })
+    .await;
+    match result {
+        Ok(Ok(Some((_, codec)))) => {
+            let name = codec.as_deref().and_then(codec_name);
+            json_response(serde_json::json!({"codec": codec, "codec_name": name}).to_string())
+        }
+        Ok(Ok(None)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(status)) => status.into_response(),
+        Err(e) => internal(e).into_response(),
+    }
+}
+
+/// `POST /api/files/{hash}/open`: open the library file in the desktop's
+/// default player, for a video the browser cannot decode. The only route
+/// that starts a program, so it accepts only what a page on another site
+/// cannot send: a loopback `Host` and a JSON body, which a plain form post
+/// cannot carry and a cross-site fetch cannot send without a preflight the
+/// server never answers. It opens only a path recorded in `file_hashes`.
+async fn handle_open_in_player(
+    axum::extract::Path(hash): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> Response {
+    if let Err(status) = local_request(&headers) {
+        return status.into_response();
+    }
+    let json = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"));
+    if !json {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    }
+    let result = tokio::task::spawn_blocking(move || -> Result<StatusCode, StatusCode> {
+        let _guard = guard_operation(&state)?;
+        let Some((path, _)) =
+            stored_video(&state, &hash).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        else {
+            return Ok(StatusCode::NOT_FOUND);
+        };
+        match open_in_player(std::path::Path::new(&path)) {
+            Ok(()) => Ok(StatusCode::NO_CONTENT),
+            Err(e) => {
+                tracing::warn!("could not open {path} in a player: {e}");
+                Ok(StatusCode::INTERNAL_SERVER_ERROR)
+            }
+        }
+    })
+    .await;
+    match result {
+        Ok(Ok(status)) | Ok(Err(status)) => status.into_response(),
+        Err(e) => internal(e).into_response(),
+    }
+}
+
 pub(super) enum RotateOutcome {
     Rotated(u16),
     NotFound,
@@ -6024,6 +6172,10 @@ async fn serve_faces_async(
         .route("/api/tags", get(super::bulk::handle_list_tags))
         .route("/api/files/{hash}/raw", get(handle_raw_file))
         .route("/api/files/{hash}/rotate", post(handle_rotate_file))
+        .route(
+            "/api/files/{hash}/open",
+            get(handle_video_info).post(handle_open_in_player),
+        )
         .route("/api/dates", get(handle_dates))
         .route(
             "/api/settings",
@@ -6280,10 +6432,10 @@ mod thumbnail_tests {
         file: &std::path::Path,
     ) -> Arc<AppState> {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE file_hashes (path TEXT, hash TEXT);")
+        conn.execute_batch("CREATE TABLE file_hashes (path TEXT, hash TEXT, codec TEXT);")
             .unwrap();
         conn.execute(
-            "INSERT INTO file_hashes (path, hash) VALUES (?1, 'video-hash')",
+            "INSERT INTO file_hashes (path, hash, codec) VALUES (?1, 'video-hash', 'hvc1')",
             [file.to_str().unwrap()],
         )
         .unwrap();
@@ -6559,6 +6711,157 @@ mod thumbnail_tests {
                 "{e} must not go through raster thumbnailing"
             );
         }
+    }
+
+    /// The routes take the library's activity lease, which needs the
+    /// library to exist on disk; the rows come from the in-memory database.
+    fn open_route_app(state: Arc<AppState>) -> Router {
+        videre_core::library_db::initialize(&state.context.library).unwrap();
+        Router::new()
+            .route(
+                "/api/files/{hash}/open",
+                get(handle_video_info).post(handle_open_in_player),
+            )
+            .with_state(state)
+    }
+
+    fn open_request(method: &str, hash: &str, host: &str, json: bool) -> Request<Body> {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(format!("/api/files/{hash}/open"))
+            .header(header::HOST, host);
+        if json {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+        }
+        builder
+            .body(Body::from(if json { "{}" } else { "" }))
+            .unwrap()
+    }
+
+    #[test]
+    fn codec_names_cover_the_fourccs_scan_stores() {
+        assert_eq!(codec_name("hvc1"), Some("HEVC"));
+        assert_eq!(codec_name("hev1"), Some("HEVC"));
+        assert_eq!(codec_name("avc1"), Some("H.264"));
+        assert_eq!(codec_name("dmb1"), Some("Dolby Vision"));
+        assert_eq!(codec_name("jpeg"), Some("Motion JPEG"));
+        assert_eq!(codec_name("apch"), Some("ProRes"));
+        assert_eq!(codec_name("zzzz"), None);
+    }
+
+    #[test]
+    fn only_a_loopback_host_counts_as_local() {
+        for host in [
+            "127.0.0.1:7878",
+            "localhost:7878",
+            "[::1]:7878",
+            "localhost",
+        ] {
+            let mut headers = axum::http::HeaderMap::new();
+            headers.insert(header::HOST, host.parse().unwrap());
+            assert_eq!(local_request(&headers), Ok(()), "{host}");
+        }
+        for host in [
+            "evil.example:7878",
+            "127.0.0.1.evil.example",
+            "[::2]:7878",
+            "",
+        ] {
+            let mut headers = axum::http::HeaderMap::new();
+            headers.insert(header::HOST, host.parse().unwrap());
+            assert_eq!(
+                local_request(&headers),
+                Err(StatusCode::FORBIDDEN),
+                "{host}"
+            );
+        }
+        assert_eq!(
+            local_request(&axum::http::HeaderMap::new()),
+            Err(StatusCode::FORBIDDEN)
+        );
+    }
+
+    #[tokio::test]
+    async fn video_info_names_the_stored_codec() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("deniz kıyısı.mov");
+        std::fs::write(&file, b"mov").unwrap();
+        let app = open_route_app(raw_file_test_state(
+            dir.path(),
+            &dir.path().join("cache"),
+            &file,
+        ));
+
+        let response = app
+            .clone()
+            .oneshot(open_request("GET", "video-hash", "127.0.0.1:7878", false))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"codec": "hvc1", "codec_name": "HEVC"})
+        );
+
+        let response = app
+            .oneshot(open_request("GET", "nosuchhash", "127.0.0.1:7878", false))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// The route hands a library file to the OS, so it refuses anything a
+    /// page on another site could send: a form post (no JSON content type)
+    /// or a request through a rebinding DNS name (a foreign Host).
+    #[tokio::test]
+    async fn open_in_player_refuses_cross_site_requests_and_unknown_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("deniz kıyısı.mov");
+        std::fs::write(&file, b"mov").unwrap();
+        let app = open_route_app(raw_file_test_state(
+            dir.path(),
+            &dir.path().join("cache"),
+            &file,
+        ));
+        for (request, want) in [
+            (
+                open_request("POST", "video-hash", "127.0.0.1:7878", false),
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ),
+            (
+                open_request("POST", "video-hash", "evil.example:7878", true),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                open_request("POST", "nosuchhash", "127.0.0.1:7878", true),
+                StatusCode::NOT_FOUND,
+            ),
+        ] {
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), want);
+        }
+        assert!(!opened().contains(&file), "nothing may be opened");
+    }
+
+    #[tokio::test]
+    async fn open_in_player_hands_the_library_file_to_the_os() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("deniz kıyısı.mov");
+        std::fs::write(&file, b"mov").unwrap();
+        let app = open_route_app(raw_file_test_state(
+            dir.path(),
+            &dir.path().join("cache"),
+            &file,
+        ));
+        let response = app
+            .oneshot(open_request("POST", "video-hash", "localhost:7878", true))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(opened().contains(&file));
     }
 }
 

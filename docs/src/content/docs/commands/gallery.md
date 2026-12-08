@@ -64,9 +64,14 @@ click it. The poster is cached like the other previews. On macOS it comes from
 QuickLook; on Linux it is the clip's first keyframe.
 
 A browser plays only some video formats: older camera clips in Motion JPEG,
-and ProRes, do not play in any of them. For such a clip the lightbox says the
-browser cannot play it and offers to download the original, to play in another
-app.
+and ProRes, do not play in any of them, and Chromium on Linux plays an HEVC
+clip as sound with no picture. For such a clip the lightbox keeps the poster
+frame, names the format the browser cannot play, and offers two ways out:
+**Save the original**, and **Open in video player**, which asks the gallery
+server to open the file in the computer's default player. The second works
+only on the machine running the gallery, so it is hidden in a static export.
+See [Platform support](/reference/platforms/#videos-in-linux-browsers) for
+which browser plays what on Linux.
 
 Once the lightbox is open, move through the items without closing it: the
 on-screen arrows at the left and right edges, or the **Left** and **Right**

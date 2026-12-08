@@ -5,6 +5,8 @@
     { "method": "PATCH",  "path": "/api/files/{hash}" },
     { "method": "GET",    "path": "/api/files/{hash}/raw" },
     { "method": "POST",   "path": "/api/files/{hash}/rotate" },
+    { "method": "GET",    "path": "/api/files/{hash}/open" },
+    { "method": "POST",   "path": "/api/files/{hash}/open" },
     { "method": "POST",   "path": "/api/files/marks" },
     { "method": "POST",   "path": "/api/files/tags" },
     { "method": "POST",   "path": "/api/files/rotate" },

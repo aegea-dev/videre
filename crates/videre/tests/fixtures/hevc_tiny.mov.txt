@@ -1,0 +1,8 @@
+hevc_tiny.mov was generated with:
+
+ffmpeg -f lavfi -i testsrc=size=64x48:rate=5 -t 1 -c:v libx265 -tag:v hvc1 -pix_fmt yuv420p hevc_tiny.mov
+
+A 1-second, 64x48 HEVC clip tagged hvc1, as iPhones record, with no audio.
+Chromium on Linux cannot decode HEVC, so the gallery e2e suite uses it to
+check the lightbox's message for a video the browser cannot play. ffmpeg is
+not a project dependency; regenerate with the command above.
