@@ -1,4 +1,4 @@
-import { expect, test } from "../support/gallery";
+import { applyFilter, expect, test } from "../support/gallery";
 
 // The gallery fixture holds first.jpg, second.jpg and clip.mp4 and no
 // embeddings: a query's filters work without vectors, its words would not.
@@ -11,8 +11,7 @@ test("a query in the nav box narrows the Library grid and says N of M", async ({
   await page.goto(gallery.baseURL);
   await expect(gridNames(page)).toHaveCount(3);
 
-  await page.locator("#nav-search").fill("type:video");
-  await page.locator("#nav-search").press("Enter");
+  await applyFilter(page, "type:video");
   await expect(page).toHaveURL(/\?q=type%3Avideo/);
   await expect(page.locator("#query-status")).toContainText("1 of 3");
   await expect(gridNames(page)).toHaveCount(1);

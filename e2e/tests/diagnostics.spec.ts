@@ -106,13 +106,19 @@ test("Status reads again every 10 seconds while watch runs, and only then", asyn
   // The page schedules each read only once the previous answer is handled,
   // and `calls` counts a request when it is sent, before that. Jumping the
   // clock 10 s at that point skipped a timer that did not exist yet, and the
-  // test failed on a busy CI runner; small steps cannot skip it.
+  // test failed on a busy CI runner; small steps cannot skip it. A read
+  // needs ten steps, and the poll's default intervals fit only about eight
+  // into its timeout, fewer in Firefox, whose runFor is slower; so step at a
+  // fixed short interval with room to spare.
   const stepUntil = async (n: number) => {
     await expect
-      .poll(async () => {
-        await page.clock.runFor(1_000);
-        return calls;
-      })
+      .poll(
+        async () => {
+          await page.clock.runFor(1_000);
+          return calls;
+        },
+        { intervals: [50], timeout: 20_000 }
+      )
       .toBe(n);
   };
   await stepUntil(2);

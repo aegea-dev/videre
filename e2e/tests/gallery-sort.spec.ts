@@ -82,12 +82,13 @@ test("the direction button toggles pressed state and order", async ({ page, sort
   await expect(btn).toHaveAttribute("aria-pressed", "true"); // date desc is the default
 
   await btn.click();
+  // The button flips at once; the grid follows its refetch, so wait for it.
   await expect(btn).toHaveAttribute("aria-pressed", "false");
-  expect(await firstCard(page)).toBe("b_beta.jpg"); // date asc: oldest first
+  await expect.poll(() => firstCard(page)).toBe("b_beta.jpg"); // date asc: oldest first
 
   await btn.click();
   await expect(btn).toHaveAttribute("aria-pressed", "true");
-  expect(await firstCard(page)).toBe("c_clip.mp4");
+  await expect.poll(() => firstCard(page)).toBe("c_clip.mp4");
 });
 
 test("the sort choice survives a reload", async ({ page, sortedGallery }) => {

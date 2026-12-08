@@ -145,13 +145,13 @@ docs-og: ## Regenerate the social card at docs/public/og.png
 # stability baseline is established. They start a gallery over a temporary copy
 # of repository fixtures and need Chromium installed once per machine.
 .PHONY: e2e-install
-e2e-install: ## Install Playwright E2E dependencies and Chromium (Yarn 4)
-	yarn --cwd e2e install --immutable
-	yarn --cwd e2e exec playwright install chromium
+e2e-install: ## Install Playwright E2E dependencies, Chromium and Firefox (Yarn 4)
+	cd e2e && yarn install --immutable
+	cd e2e && yarn playwright install chromium firefox
 
 .PHONY: e2e
-e2e: build-dev ## Run the opt-in Chromium Playwright E2E suite
-	yarn --cwd e2e test
+e2e: build-dev ## Run the opt-in Playwright E2E suite in Chromium and Firefox
+	cd e2e && yarn test
 
 # :warning: This installs into ~/.cargo/bin, which usually comes first on PATH
 # and will then shadow a Homebrew-installed videre, silently. `videre --version`
